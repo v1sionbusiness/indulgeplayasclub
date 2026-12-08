@@ -25,9 +25,12 @@ function calculateVoucherDiscount(subtotalCentavos, voucher) {
   if (!Number.isSafeInteger(subtotalCentavos) || subtotalCentavos < 0) {
     throw new TypeError("Subtotal must be a non-negative integer amount in centavos.");
   }
-  if (!voucher || (voucher.type !== "percent" && voucher.type !== "fixed")) {
+  if (!voucher || (voucher.type !== "percent" && voucher.type !== "fixed" && voucher.type !== "free_ship")) {
     throw new TypeError("Unsupported voucher type.");
   }
+  /* free_ship waives the SHIPPING fee, not the subtotal — its subtotal
+     discount is always 0 and the checkout zeroes the shipping line */
+  if (voucher.type === "free_ship") return 0;
   let discount = voucher.type === "percent"
     ? Math.floor(subtotalCentavos * Number(voucher.value) / 100)
     : Math.floor(Number(voucher.value));

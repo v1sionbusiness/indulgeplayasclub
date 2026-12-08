@@ -420,7 +420,7 @@ const INDEX_FILE = path.join(__dirname, "index.html");
    pings /api/ipc-pay/health when its tab wakes up and reloads itself when
    this stamp changes — so no visitor can stay stuck on a stale build
    (e.g. an old login screen) after a deploy. Bump BOTH on every release. */
-const BUILD_STAMP = "ipc-v40-20261208-admin-phone-orders";
+const BUILD_STAMP = "ipc-v41-20261208-vouchers-tiers-gcash-ink";
 const HEALTH = { ok: true, service: "indulge playas club — contact api", build: BUILD_STAMP };
 
 /* ---- product share cards: /p/<id> unfurls with real product meta ---- */
@@ -910,12 +910,19 @@ function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/* Membership levels — computed from VERIFIED payments only. */
+/* Membership levels — computed from VERIFIED payments only.
+   v41 NERF: the old ladder handed out HOMIE at ₱2,500, OG at ₱7,500 and
+   VIP at ₱15,000 — every serious buyer hit the top in a week. The ladder
+   is now five deep and the rungs cost real collecting money:
+   ROOKIE ₱0 · HOMIE ₱8,000 · OG ₱20,000 · ELITE ₱40,000 · VIP ₱75,000.
+   Tiers are recomputed live from the paid totals — nobody keeps a rank
+   the new ladder says they have not earned yet. */
 const TIERS = [
   { key: "ROOKIE", minPaidCentavos: 0 },
-  { key: "HOMIE", minPaidCentavos: 250000 },
-  { key: "OG", minPaidCentavos: 750000 },
-  { key: "VIP", minPaidCentavos: 1500000 },
+  { key: "HOMIE", minPaidCentavos: 800000 },
+  { key: "OG", minPaidCentavos: 2000000 },
+  { key: "ELITE", minPaidCentavos: 4000000 },
+  { key: "VIP", minPaidCentavos: 7500000 },
 ];
 
 function tierForPaid(centavos) {
@@ -1873,6 +1880,10 @@ async function route(req, res) {
               kind: v.kind || "club", ownerEmail: v.ownerEmail || null,
               products: Array.isArray(v.products) ? v.products : [],
               updatedBy: v.updatedBy || null,
+              /* computed for the register UI — the admin sees EXPIRED/USED
+                 at a glance and the DELETE affordance only where it applies */
+              state: voucherStateOf(v, new Date()),
+              engineOwned: ENGINE_VOUCHER_KINDS.includes(v.kind || ""),
               recentRedemptions: byCode[v.code] || [],
             })),
           });
@@ -2258,7 +2269,7 @@ async function route(req, res) {
           }
           const u = await d.collection("users").findOne({ email });
           if (!u) return fail(res, 404, "not_found", "NO IPC ACCOUNT WITH THAT EMAIL.");
-          const [orders, signIns, activity, redemptions, tickets] = await Promise.all([
+          const [orders, signIns, activity, redemptions, tickets, ownedVouchers] = await Promise.all([
             d.collection("orders").find({ $or: [{ email }, { userId: u._id }] })
               .sort({ createdAt: -1 }).limit(25).toArray(),
             d.collection("sessions").find({ userId: u._id })
@@ -2269,6 +2280,15 @@ async function route(req, res) {
               .sort({ createdAt: -1 }).limit(20).toArray(),
             d.collection("supportTickets").find({ email })
               .sort({ createdAt: -1 }).limit(10).toArray(),
+            /* the member's voucher INVENTORY — every voucher the club issued
+               to this member (birthday, referral credits, club offers aimed
+               at them), with the same honest state the member's own wallet
+               shows: READY / USED / EXPIRED / PAUSED */
+            u.referralCode
+              ? d.collection("vouchers").find({ $or: [{ ownerEmail: u.email }, { code: u.referralCode, kind: "referral" }] })
+                .sort({ createdAt: -1 }).limit(50).toArray()
+              : d.collection("vouchers").find({ ownerEmail: u.email })
+                .sort({ createdAt: -1 }).limit(50).toArray(),
           ]);
           const refs = orders.map((o) => o.reference);
           const pays = refs.length
@@ -2324,6 +2344,26 @@ async function route(req, res) {
             vouchers: redemptions.map((r) => ({
               code: r.code, orderReference: r.orderReference, createdAt: r.createdAt,
             })),
+            ownedVouchers: (() => {
+              const usedCodes = new Set(redemptions.map((r) => r.code));
+              const now = new Date();
+              return ownedVouchers.map((v) => {
+                let state = voucherStateOf(v, now);
+                if (usedCodes.has(v.code)) state = "used";
+                const source = v.kind === "birthday" ? "BIRTHDAY VOUCHER"
+                  : v.kind === "referral_credit" ? "REFERRAL CREDIT"
+                  : v.kind === "referral" ? "SHARE CODE"
+                  : "CLUB OFFER";
+                return {
+                  code: v.code, label: v.label || v.code, kind: v.kind || "club",
+                  type: v.type, value: v.value, source,
+                  minSubtotalCentavos: v.minSubtotalCentavos || 0,
+                  maxUses: v.maxUses || 0, uses: v.uses || 0,
+                  active: !!v.active, expiresAt: v.expiresAt || null,
+                  state, createdAt: v.createdAt,
+                };
+              });
+            })(),
             signIns: signIns.map((s) => ({ createdAt: s.createdAt, expiresAt: s.expiresAt })),
             activity: activity.map((a) => ({
               action: a.action, targetType: a.targetType, targetId: a.targetId,
@@ -2383,6 +2423,8 @@ async function route(req, res) {
   if (p === "/api/admin/vouchers") return handleAdminVoucherCreate(req, res);
   if (p === "/api/admin/vouchers/update") return handleAdminVoucherUpdate(req, res);
   if (p === "/api/admin/vouchers/toggle") return handleAdminVoucherToggle(req, res);
+  if (p === "/api/admin/vouchers/delete") return handleAdminVoucherDelete(req, res);
+  if (p === "/api/admin/vouchers/purge-expired") return handleAdminVoucherPurgeExpired(req, res);
 
   /* --- orders: 20KB — rate limited against scripted order spam --- */
   if (p === "/api/orders") {
@@ -2884,13 +2926,20 @@ async function resolveVoucher(d, codeInput, user, phone, subtotalCentavos, bagLi
     }
   }
   const discountCentavos = calculateVoucherDiscount(discountBase, voucher);
-  if (discountCentavos <= 0) throw new Error("THIS VOUCHER DOES NOT APPLY TO YOUR CURRENT BAG.");
+  /* free_ship waives the SHIPPING line, not the subtotal — a zero
+     subtotal discount is its healthy state, not a dead voucher */
+  if (discountCentavos <= 0 && voucher.type !== "free_ship") {
+    throw new Error("THIS VOUCHER DOES NOT APPLY TO YOUR CURRENT BAG.");
+  }
   /* shipping is priced from the delivery address at order time — the
      voucher check here judges the pieces alone */
   if (subtotalCentavos - discountCentavos < 100) {
     throw new Error("THE VOUCHER MUST LEAVE AT LEAST ₱1.00 TO PAY.");
   }
-  return { voucher, code, discountCentavos };
+  return {
+    voucher, code, discountCentavos,
+    freeShipping: voucher.type === "free_ship",
+  };
 }
 
 async function handleValidateVoucher(req, res) {
@@ -2911,16 +2960,21 @@ async function handleValidateVoucher(req, res) {
     const ship = body.city
       ? computeShipping(String(body.city), String(body.province || body.city))
       : { fee: 0, zone: null, key: "unknown" };
+    const effectiveShip = result.freeShipping ? 0 : ship.fee;
     return send(res, 200, {
       ok: true,
       code: result.code,
       label: result.voucher.label || result.code,
       subtotalCentavos,
       discountCentavos: result.discountCentavos,
-      shippingCentavos: ship.fee,
+      freeShipping: result.freeShipping,
+      shippingCentavos: effectiveShip,
+      shippingListCentavos: ship.fee,
       shippingZone: ship.zone,
-      totalCentavos: Math.max(0, subtotalCentavos + ship.fee - result.discountCentavos),
-      message: "VOUCHER APPLIED — YOUR DISCOUNT IS RESERVED WHEN YOU PLACE THE ORDER.",
+      totalCentavos: Math.max(0, subtotalCentavos + effectiveShip - result.discountCentavos),
+      message: result.freeShipping
+        ? "VOUCHER APPLIED — SHIPPING IS ON THE CLUB WHEN YOU PLACE THE ORDER."
+        : "VOUCHER APPLIED — YOUR DISCOUNT IS RESERVED WHEN YOU PLACE THE ORDER.",
     });
   } catch (err) {
     return fail(res, 422, "voucher_invalid", err.message || "VOUCHER COULD NOT BE APPLIED.");
@@ -3059,7 +3113,28 @@ function parseVoucherTerms(body) {
   const rawValue = Number(body.value);
   const minOrderPhp = Number(body.minOrderPhp || 0);
   const maxUses = Math.floor(Number(body.maxUses || 0));
-  if (type !== "percent" && type !== "fixed") throw new Error("CHOOSE PERCENTAGE OR FIXED AMOUNT.");
+  if (type !== "percent" && type !== "fixed" && type !== "free_ship") {
+    throw new Error("CHOOSE PERCENTAGE, FIXED AMOUNT OR FREE SHIPPING.");
+  }
+  /* free_ship carries no subtotal value — the offer is the waived
+     shipping fee itself, so the value input is ignored/zero */
+  if (type === "free_ship") {
+    if (!Number.isFinite(minOrderPhp) || minOrderPhp < 0 || minOrderPhp > 1000000 ||
+        !Number.isFinite(maxUses) || maxUses < 0 || maxUses > 1000000) {
+      throw new Error("CHECK THE MINIMUM SPEND AND USE LIMIT.");
+    }
+    const products = (Array.isArray(body.products) ? body.products : [])
+      .map((x) => String(x ?? "").trim().toUpperCase().slice(0, 80))
+      .filter((x, i, a) => x && /^[A-Z0-9][A-Z0-9_-]*$/.test(x) && a.indexOf(x) === i)
+      .slice(0, 30);
+    return {
+      type,
+      value: 0,
+      minSubtotalCentavos: Math.round(minOrderPhp * 100),
+      maxUses,
+      products,
+    };
+  }
   if (!Number.isFinite(rawValue) || rawValue <= 0 ||
       (type === "percent" && (!Number.isInteger(rawValue) || rawValue > 100)) ||
       (type === "fixed" && rawValue > 100000)) {
@@ -3085,7 +3160,9 @@ function parseVoucherTerms(body) {
 }
 
 function voucherOfferLabel(type, value) {
-  return type === "percent"
+  return type === "free_ship"
+    ? "FREE SHIPPING"
+    : type === "percent"
     ? value + "% OFF"
     : "₱" + (value / 100).toFixed(2) + " OFF";
 }
@@ -3233,6 +3310,96 @@ async function handleAdminVoucherToggle(req, res) {
     return send(res, 200, { ok: true, code, active: body.active });
   } catch (err) {
     return fail(res, 422, "invalid", err.message || "COULD NOT UPDATE VOUCHER.");
+  }
+}
+
+/* Engine-owned voucher kinds — the retention engines own their math, so
+   the club cannot delete them from the register (same law as edit). */
+const ENGINE_VOUCHER_KINDS = ["referral", "referral_credit", "birthday"];
+
+function voucherStateOf(v, now) {
+  if (v.maxUses > 0 && (v.uses || 0) >= v.maxUses) return "used";
+  if (!v.active) return "paused";
+  if (v.expiresAt && now > new Date(v.expiresAt)) return "expired";
+  return "available";
+}
+
+/* REMOVE A VOUCHER — the club clears a dead offer (expired, or anything
+   it no longer wants) out of the register. The redemption trail is
+   append-only history and is NEVER touched; a redeemed code's label
+   falls back to the bare code after removal. Engine vouchers (referral
+   and birthday credits) are off-limits. Every removal lands on the
+   activity log with the offer's terms spelled out. */
+async function handleAdminVoucherDelete(req, res) {
+  const found = await userFromReq(req).catch(() => null);
+  if (!found) return fail(res, 401, "unauthorized", "LOG IN TO CONTINUE.");
+  if (found.user.role !== "admin") return fail(res, 403, "forbidden", "ADMIN ONLY.");
+  const body = await readBody(req, res, 20000);
+  if (body === null) return;
+  if (body === undefined) return fail(res, 400, "bad_request", "MALFORMED REQUEST BODY.");
+  try {
+    const code = normalizeVoucherCode(body.code);
+    const { connect } = require("./ipc-pay/mongo");
+    const d = await connect();
+    const v = await d.collection("vouchers").findOne({ code });
+    if (!v) return fail(res, 404, "not_found", "VOUCHER NOT FOUND — ALREADY REMOVED?");
+    if (ENGINE_VOUCHER_KINDS.includes(v.kind || "")) {
+      return fail(res, 403, "engine_voucher",
+        "REFERRAL AND BIRTHDAY VOUCHERS BELONG TO THE CLUB'S ENGINES — THEY CANNOT BE REMOVED HERE.");
+    }
+    const now = new Date();
+    const state = voucherStateOf(v, now);
+    const del = await d.collection("vouchers").deleteOne({ _id: v._id });
+    if (!del.deletedCount) return fail(res, 500, "server_error", "REMOVAL DID NOT LAND — TRY AGAIN.");
+    await logActivity(d, found.user.email, "voucher_delete", "voucher", code,
+      "VOUCHER " + code,
+      "VOUCHER REMOVED FROM THE REGISTER — " + voucherOfferLabel(v.type, v.value) +
+        " · STATE " + state.toUpperCase() +
+        " · USES AT REMOVAL " + (v.uses || 0) +
+        (v.expiresAt ? " · EXPIRED " + new Date(v.expiresAt).toISOString().slice(0, 10) : ""));
+    return send(res, 200, {
+      ok: true,
+      code,
+      state,
+      message: "VOUCHER " + code + " REMOVED — THE REDEMPTION HISTORY STAYS ON RECORD.",
+    });
+  } catch (err) {
+    return fail(res, 422, "invalid", err.message || "COULD NOT REMOVE VOUCHER.");
+  }
+}
+
+/* PURGE EVERY EXPIRED VOUCHER — one tap clears all expired club offers
+   out of the register at once (engine vouchers never touched). Returns
+   the exact codes removed; one activity-log entry lists them all. */
+async function handleAdminVoucherPurgeExpired(req, res) {
+  const found = await userFromReq(req).catch(() => null);
+  if (!found) return fail(res, 401, "unauthorized", "LOG IN TO CONTINUE.");
+  if (found.user.role !== "admin") return fail(res, 403, "forbidden", "ADMIN ONLY.");
+  try {
+    const { connect } = require("./ipc-pay/mongo");
+    const d = await connect();
+    const now = new Date();
+    const expired = await d.collection("vouchers")
+      .find({ expiresAt: { $ne: null, $lt: now }, kind: { $nin: ENGINE_VOUCHER_KINDS } })
+      .toArray();
+    if (!expired.length) {
+      return send(res, 200, { ok: true, removed: 0, codes: [], message: "NO EXPIRED VOUCHERS IN THE REGISTER — NOTHING TO PURGE." });
+    }
+    const del = await d.collection("vouchers").deleteMany({
+      _id: { $in: expired.map((v) => v._id) },
+    });
+    const codes = expired.map((v) => v.code);
+    await logActivity(d, found.user.email, "voucher_purge_expired", "voucher", codes[0],
+      "EXPIRED VOUCHERS PURGED (" + del.deletedCount + ")",
+      "PURGED " + del.deletedCount + " EXPIRED VOUCHER" + (del.deletedCount === 1 ? "" : "S") + " — " + codes.join(", "));
+    return send(res, 200, {
+      ok: true,
+      removed: del.deletedCount,
+      codes,
+      message: del.deletedCount + " EXPIRED VOUCHER" + (del.deletedCount === 1 ? "" : "S") + " REMOVED — HISTORY STAYS ON RECORD.",
+    });
+  } catch (err) {
+    return mongoError(res, err, "expired voucher purge failed");
   }
 }
 
@@ -3462,7 +3629,12 @@ async function handleCreateOrder(req, res) {
       }
     }
     const discountCentavos = voucherResult ? voucherResult.discountCentavos : 0;
-    const totalCentavos = subtotalCentavos + shippingCentavos - discountCentavos;
+    /* free-shipping vouchers waive the SHIPPING line: the member pays
+       subtotal − discount, and the order keeps the rate the club gave up
+       (shippingListCentavos) so the giveaway is auditable later */
+    const freeShipOrder = !!(voucherResult && voucherResult.freeShipping);
+    const chargedShippingCentavos = freeShipOrder ? 0 : shippingCentavos;
+    const totalCentavos = subtotalCentavos + chargedShippingCentavos - discountCentavos;
     if (totalCentavos < 100) return fail(res, 422, "voucher_too_large", "THE VOUCHER MUST LEAVE AT LEAST ₱1.00 TO PAY.");
 
     const orderDoc = {
@@ -3487,7 +3659,9 @@ async function handleCreateOrder(req, res) {
       subtotalCentavos,
       discountCentavos,
       voucherCode: voucherResult ? voucherResult.code : null,
-      shippingCentavos,
+      shippingCentavos: chargedShippingCentavos,
+      shippingListCentavos: shippingCentavos,
+      ...(freeShipOrder ? { shippingFreeVoucher: voucherResult.code } : {}),
       shippingZone: ship.zone,
       totalCentavos,
       status: "awaiting_payment",
@@ -3523,7 +3697,8 @@ async function handleCreateOrder(req, res) {
       subtotalCentavos,
       discountCentavos,
       voucherCode: voucherResult ? voucherResult.code : null,
-      shippingCentavos,
+      freeShipping: freeShipOrder,
+      shippingCentavos: chargedShippingCentavos,
       shippingZone: ship.zone,
       guest: guestMode,
       ...(guestToken ? { guestToken } : {}),
@@ -4069,7 +4244,11 @@ async function handleAdminOrderCreate(req, res) {
         }
       }
       const discountCentavos = voucherResult ? voucherResult.discountCentavos : 0;
-      const totalCentavos = subtotalCentavos + shippingCentavos - discountCentavos;
+      /* free-shipping vouchers waive the phone order's shipping line too —
+         the list rate stays on the order for the audit trail */
+      const freeShipOrder = !!(voucherResult && voucherResult.freeShipping);
+      const chargedShippingCentavos = freeShipOrder ? 0 : shippingCentavos;
+      const totalCentavos = subtotalCentavos + chargedShippingCentavos - discountCentavos;
       if (totalCentavos < 100) return fail(res, 422, "voucher_too_large", "THE VOUCHER MUST LEAVE AT LEAST ₱1.00 TO PAY.");
 
       /* one GCash reference pays one order — the same law proof upload
@@ -4106,7 +4285,9 @@ async function handleAdminOrderCreate(req, res) {
         subtotalCentavos,
         discountCentavos,
         voucherCode: voucherResult ? voucherResult.code : null,
-        shippingCentavos,
+        shippingCentavos: chargedShippingCentavos,
+        shippingListCentavos: shippingCentavos,
+        ...(freeShipOrder ? { shippingFreeVoucher: voucherResult.code } : {}),
         shippingZone: ship.zone,
         totalCentavos,
         status: mode === "collected" ? "paid" : "awaiting_payment",
@@ -4164,7 +4345,8 @@ async function handleAdminOrderCreate(req, res) {
           amountCentavos: totalCentavos,
           subtotalCentavos,
           discountCentavos,
-          shippingCentavos,
+          freeShipping: freeShipOrder,
+          shippingCentavos: chargedShippingCentavos,
           shippingZone: ship.zone,
           status: "paid",
         });
@@ -4199,7 +4381,8 @@ async function handleAdminOrderCreate(req, res) {
         amountCentavos: totalCentavos,
         subtotalCentavos,
         discountCentavos,
-        shippingCentavos,
+        freeShipping: freeShipOrder,
+        shippingCentavos: chargedShippingCentavos,
         shippingZone: ship.zone,
         status: "awaiting_payment",
       });
@@ -5587,8 +5770,8 @@ async function handleConfigSet(req, res) {
 /* ---------- COLLECTION LAUNCH STATES + TIER GATES ---------------- */
 
 const LAUNCH_STATES = ["none", "announced", "live", "soldout"];
-const TIER_GATES = ["none", "HOMIE", "OG", "VIP"];
-const TIER_RANK = { ROOKIE: 0, HOMIE: 1, OG: 2, VIP: 3 };
+const TIER_GATES = ["none", "HOMIE", "OG", "ELITE", "VIP"];
+const TIER_RANK = { ROOKIE: 0, HOMIE: 1, OG: 2, ELITE: 3, VIP: 4 };
 
 async function handleCollectionState(req, res) {
   const found = await userFromReq(req).catch(() => null);
@@ -5602,7 +5785,7 @@ async function handleCollectionState(req, res) {
   const storyNote = String(body.storyNote ?? "").trim().slice(0, 600);
   if (!slug) return fail(res, 422, "invalid", "MISSING COLLECTION SLUG.");
   if (!LAUNCH_STATES.includes(launchState)) return fail(res, 422, "invalid", "LAUNCH STATE MUST BE none, announced, live OR soldout.");
-  if (!TIER_GATES.includes(tierGate)) return fail(res, 422, "invalid", "TIER GATE MUST BE none, HOMIE, OG OR VIP.");
+  if (!TIER_GATES.includes(tierGate)) return fail(res, 422, "invalid", "TIER GATE MUST BE none, HOMIE, OG, ELITE OR VIP.");
   let launchAt = null;
   if (body.launchAt) {
     const t = new Date(String(body.launchAt));

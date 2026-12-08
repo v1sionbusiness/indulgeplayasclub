@@ -28,3 +28,8 @@ test("calculates percent and fixed discounts in centavos", () => {
   assert.equal(calculateVoucherDiscount(100000, { type: "fixed", value: 2500 }), 2500);
   assert.equal(calculateVoucherDiscount(1000, { type: "fixed", value: 2500 }), 1000);
 });
+
+test("free_ship vouchers discount the subtotal by zero — the offer is the shipping fee", () => {
+  assert.equal(calculateVoucherDiscount(100000, { type: "free_ship", value: 0 }), 0);
+  assert.equal(calculateVoucherDiscount(0, { type: "free_ship", value: 0 }), 0);
+});

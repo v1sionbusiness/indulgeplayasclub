@@ -400,13 +400,17 @@ textarea.inp{min-height:110px;resize:vertical}
 .tr-step.rejected .tr-k{color:rgba(140,47,38,.65)}
 .pay-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:56px;align-items:start}
 .pay-panel{border:1px solid var(--line);background:var(--panel);padding:28px;position:sticky;top:100px}
-.gcash-card{background:var(--white);padding:30px 22px 24px;text-align:center;border:1px solid var(--line-2);box-shadow:0 18px 50px rgba(0,0,0,.08)}
-.gc-k{font-family:var(--mono);font-size:9px;letter-spacing:.3em;color:var(--faint);text-transform:uppercase}
-.gc-wallet{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.42em;text-transform:uppercase;margin:12px 0 6px;color:var(--text)}
-.gc-num{font-family:var(--mono);font-size:clamp(24px,6vw,32px);font-weight:700;letter-spacing:.08em;color:var(--text)}
-.gc-name{font-family:var(--mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--text);margin-top:4px}
+.gcash-card{background:var(--white);padding:30px 22px 24px;text-align:center;border:1px solid var(--line-2);box-shadow:0 18px 50px rgba(0,0,0,.08);color:#0A0A0A}
+/* the card is always WHITE — its ink is fixed dark, never the dark-theme
+   vars (--text is #F0F0F0, which printed white-on-white) */
+.gc-k{font-family:var(--mono);font-size:9px;letter-spacing:.3em;color:#6E6E6E;text-transform:uppercase}
+.gc-wallet{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.42em;text-transform:uppercase;margin:12px 0 6px;color:#0A0A0A}
+.gc-num{font-family:var(--mono);font-size:clamp(24px,6vw,32px);font-weight:700;letter-spacing:.08em;color:#0A0A0A}
+.gc-name{font-family:var(--mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#3F3F3F;margin-top:4px}
 .gc-copy{margin-top:14px}
-.gc-note{font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--faint);text-transform:uppercase;margin-top:14px;line-height:1.8}
+.gcash-card .copy-btn.ghost{color:#0A0A0A;border-color:#9A9A9A}
+.gcash-card .copy-btn.ghost:hover{background:#0A0A0A;color:var(--white)}
+.gc-note{font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:#6E6E6E;text-transform:uppercase;margin-top:14px;line-height:1.8}
 .qr-notice{font-family:var(--mono);font-size:9px;letter-spacing:.14em;line-height:1.8;color:var(--black);background:var(--white);border:1px dashed var(--black);padding:12px 14px;margin-top:14px;text-transform:uppercase;font-weight:700}
 .pay-amount{font-family:var(--mono);font-size:26px;font-weight:700;margin-top:20px}
 .pay-amount-k{font-family:var(--mono);font-size:9px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase}
@@ -1275,6 +1279,9 @@ img.tc-true{filter:none !important}
 .ipc-wallet-code{font-family:var(--mono);font-size:14px;letter-spacing:.16em;color:var(--text)}
 .ipc-wallet-meta{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-top:8px;line-height:1.8}
 .ipc-wallet-label{font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--faint);text-transform:uppercase;margin-top:6px;line-height:1.8}
+/* the expiry line is the one thing a member must never miss on a voucher */
+.ipc-wallet-expiry{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line-2);color:var(--muted);font-weight:700}
+.ipc-wallet-expiry.dead{color:#e0392b}
 #ipcIdCard{background:linear-gradient(135deg,#101010,#000 60%);border:1px solid var(--line-2);position:relative;overflow:hidden}
 #ipcIdCard::after{content:"";position:absolute;right:-40px;top:-40px;width:180px;height:180px;border:1px solid rgba(255,255,255,.09);border-radius:50%}
 .ipc-id-value{font-family:var(--mono);font-size:clamp(20px,3vw,26px);letter-spacing:.18em;color:var(--white)}
@@ -2035,10 +2042,10 @@ img.tc-true{filter:none !important}
   <div class="terms-wrap">
     <p class="kicker reveal-sm">THE PAPERWORK</p>
     <h2 class="terms-title reveal">Terms &amp;<br /><span class="ts">conditions.</span></h2>
-    <p class="terms-updated reveal-sm" style="--d:.15s">LAST UPDATED — NOVEMBER 2026</p>
+    <p class="terms-updated reveal-sm" style="--d:.15s">LAST UPDATED — DECEMBER 2026</p>
 
     <div class="terms-short reveal-sm" style="--d:.2s">
-      <p>THE SHORT VERSION: buy through the shop, pay with IPC Pay (QR), the club verifies every payment by hand, and your order ships anywhere in the Philippines — shipping priced by location. Pre-orders are produced in their window and ship when the run lands. Every verified purchase levels you up — ROOKIE, HOMIE, OG, VIP — with perks at each level. Be straight with us and we'll be straight with you.</p>
+      <p>THE SHORT VERSION: buy through the shop, pay with IPC Pay (QR), the club verifies every payment by hand, and your order ships anywhere in the Philippines — shipping priced by location. Pre-orders are produced in their window and ship when the run lands. Every verified purchase levels you up — ROOKIE, HOMIE, OG, ELITE, VIP — with perks at each level. Be straight with us and we'll be straight with you.</p>
     </div>
 
     <div class="terms-block reveal-sm">
@@ -2113,12 +2120,13 @@ img.tc-true{filter:none !important}
 
     <div class="terms-block reveal-sm">
       <h3>09 — MEMBERSHIP LEVELS</h3>
-      <p>Every verified purchase counts toward your club level: ROOKIE from day one, HOMIE at ₱2,500 lifetime paid, OG at ₱7,500 and VIP at ₱15,000. Levels are computed from payments the club has verified — never from orders still pending.</p>
+      <p>Every verified purchase counts toward your club level: ROOKIE from day one, HOMIE at ₱8,000 lifetime paid, OG at ₱20,000, ELITE at ₱40,000 and VIP at ₱75,000. Levels are computed from payments the club has verified — never from orders still pending. The ladder was raised in December 2026 — a level now costs real collecting money, and everyone's level is recomputed against the new rungs.</p>
       <ul>
         <li>Perks stack — each level keeps everything the one below it earns.</li>
         <li>HOMIE — priority payment verification and first dibs on restocks.</li>
         <li>OG — 24-hour early access to drops and OG-only voucher codes.</li>
-        <li>VIP — 48-hour first access to every drop, VIP-only pieces, a birthday voucher and size-holds via DM.</li>
+        <li>ELITE — 48-hour first access to every drop and ELITE-only voucher codes.</li>
+        <li>VIP — first access to every drop ahead of ELITE, VIP-only pieces, a birthday voucher and size-holds via DM.</li>
         <li>Perks are the club's goodwill to members. They can be adjusted as the club grows, and abuse — fake proofs, chargebacks — can cost a level.</li>
       </ul>
     </div>
@@ -3239,7 +3247,7 @@ img.tc-true{filter:none !important}
      differs from this one, the app refreshes itself so every visitor is
      always on the build the club shipped. Bump BOTH stamps together —
      this one and BUILD_STAMP in server.js. ---- */
-  var IPC_BUILD = 'ipc-v40-20261208-admin-phone-orders';
+  var IPC_BUILD = 'ipc-v41-20261208-vouchers-tiers-gcash-ink';
   /* the footer carries the live site version — one source of truth: this
      build stamp fills #ipcSiteVer the moment the DOM is ready */
   (function () {
@@ -3340,21 +3348,30 @@ img.tc-true{filter:none !important}
     coSub.textContent = IPC.fmtP(IPC.bag.subtotalC);
     var dRow = $('#ipcDiscountRow');
     if (dRow) {
-      dRow.style.display = voucher ? 'flex' : 'none';
+      /* a free-shipping voucher takes the SHIPPING row, not the discount
+         row — a −₱0.00 line would just confuse the member */
+      dRow.style.display = (voucher && !voucher.freeShipping) ? 'flex' : 'none';
       var dv = $('#ipcDiscountValue');
-      if (voucher && dv) dv.textContent = '−' + IPC.fmtP(discount);
+      if (voucher && !voucher.freeShipping && dv) dv.textContent = '−' + IPC.fmtP(discount);
     }
     var city = ($('#coCity') && $('#coCity').value.trim()) || '';
     var prov = ($('#coProvince') && $('#coProvince').value.trim()) || '';
     var ready = Boolean(city && prov);
     var fee = 0, zone = null;
     if (ready) { var sh = IPC.shippingFor(city, prov); fee = sh.fee; zone = sh.zone; }
+    var freeShip = !!(voucher && voucher.freeShipping);
+    if (freeShip) fee = 0;
     var shipEl = $('#coShipping');
-    if (shipEl) shipEl.textContent = ready ? IPC.fmtP(fee) + (zone ? ' — ' + zone : '') : '—';
+    if (shipEl) shipEl.textContent = !ready ? (freeShip ? 'FREE ONCE THE ADDRESS IS IN' : '—')
+      : freeShip
+        ? 'FREE — ' + (zone ? zone + ' RATE COVERED BY ' + voucher.code : 'SHIPPING COVERED BY ' + voucher.code)
+        : IPC.fmtP(fee) + (zone ? ' — ' + zone : '');
     var note = $('#coShipNote');
-    if (note) note.textContent = ready
-      ? zone + ' RATE — THE ORDER BILLS EXACTLY THIS AT PLACEMENT'
-      : 'RATE SHOWS ONCE PROVINCE + CITY ARE IN — FROM ' + IPC.fmtP(IPC.SHIPPING_MIN_FEE) + ' IN METRO MANILA';
+    if (note) note.textContent = freeShip
+      ? 'SHIPPING VOUCHER ' + voucher.code + ' ACTIVE — THE ORDER BILLS ₱0 SHIPPING'
+      : ready
+        ? zone + ' RATE — THE ORDER BILLS EXACTLY THIS AT PLACEMENT'
+        : 'RATE SHOWS ONCE PROVINCE + CITY ARE IN — FROM ' + IPC.fmtP(IPC.SHIPPING_MIN_FEE) + ' IN METRO MANILA';
     var coTotal = $('#coTotal');
     if (coTotal) coTotal.textContent = IPC.fmtP(Math.max(0, IPC.bag.subtotalC - discount + fee));
   };
@@ -5233,15 +5250,21 @@ img.tc-true{filter:none !important}
       '</div>' +
     '</div>';
   }
+  /* v41 NERF — the club asked for a ladder that costs real collecting
+     money: HOMIE doubled+ (₱2,500 → ₱8,000), OG nearly tripled (₱7,500 →
+     ₱20,000), ELITE added at ₱40,000 and VIP pushed to ₱75,000. Same keys
+     as the server's TIERS — tierForPaid and this list must agree. */
   var IPC_TIERS = [
     { key: 'ROOKIE', min: 0,
       perks: ['MEMBER ACCOUNT + LIVE ORDER TRACKING', 'SHIPPING BY LOCATION — FLAT RATE IN METRO MANILA', 'CLUB VOUCHER ACCESS'] },
-    { key: 'HOMIE', min: 250000,
+    { key: 'HOMIE', min: 800000,
       perks: ['EVERYTHING ROOKIE', 'PRIORITY PAYMENT VERIFICATION', 'FIRST DIBS ON RESTOCKS'] },
-    { key: 'OG', min: 750000,
+    { key: 'OG', min: 2000000,
       perks: ['EVERYTHING HOMIE', '24H EARLY ACCESS TO DROPS', 'OG-ONLY VOUCHER CODES'] },
-    { key: 'VIP', min: 1500000,
-      perks: ['EVERYTHING OG', '48H FIRST ACCESS TO EVERY DROP', 'VIP-ONLY SECRET PIECES', 'BIRTHDAY VOUCHER — DM THE CLUB', 'SIZE-HOLDS VIA DM'] }
+    { key: 'ELITE', min: 4000000,
+      perks: ['EVERYTHING OG', '48H FIRST ACCESS TO EVERY DROP', 'ELITE-ONLY VOUCHER CODES', 'PRIORITY RESTOCK HOLDS'] },
+    { key: 'VIP', min: 7500000,
+      perks: ['EVERYTHING ELITE', 'FIRST ACCESS TO EVERY DROP — BEFORE ELITE', 'VIP-ONLY SECRET PIECES', 'BIRTHDAY VOUCHER — DM THE CLUB', 'SIZE-HOLDS VIA DM'] }
   ];
   function ipcTierBadge(key) {
     return '<span class="ipc-tier-badge' + (key === 'VIP' ? ' vip' : '') + '">' + key + '</span>';
@@ -5427,15 +5450,38 @@ img.tc-true{filter:none !important}
         if (!vs.length) {
           host.innerHTML = '<p class="orders-empty">NO VOUCHERS IN YOUR WALLET YET — CLUB OFFERS, BIRTHDAY VOUCHERS AND REFERRAL CREDITS ALL LAND HERE.</p>';
         } else {
-          host.innerHTML = vs.map(function (v) {
+          /* the inventory reads top-down: READY vouchers first, soonest
+             expiry on top, then USED / EXPIRED / PAUSED below the fold */
+          var order = { available: 0, paused: 1, used: 2, expired: 3 };
+          var sorted = vs.slice().sort(function (a, b) {
+            var oa = order[a.state] != null ? order[a.state] : 9;
+            var ob = order[b.state] != null ? order[b.state] : 9;
+            if (oa !== ob) return oa - ob;
+            if (a.state === 'available' && a.expiresAt && b.expiresAt) {
+              return new Date(a.expiresAt) - new Date(b.expiresAt);
+            }
+            return 0;
+          });
+          host.innerHTML = sorted.map(function (v) {
             var stateCls = { available: 'p-paid', used: 'p-under', expired: 'p-failed', paused: 'p-pending' }[v.state] || 'p-pending';
             var stateLbl = { available: 'READY TO USE', used: 'USED', expired: 'EXPIRED', paused: 'PAUSED' }[v.state] || v.state.toUpperCase();
-            var offer = v.type === 'percent' ? v.value + '% OFF' : IPC.fmtP(v.value) + ' OFF';
+            var offer = v.type === 'free_ship' ? 'FREE SHIPPING — NO DELIVERY FEE'
+              : v.type === 'percent' ? v.value + '% OFF' : IPC.fmtP(v.value) + ' OFF';
             var conds = [];
             if (v.minSubtotalCentavos > 0) conds.push('MIN SPEND ' + IPC.fmtP(v.minSubtotalCentavos));
             if (v.products && v.products.length) conds.push('SELECTED PIECES ONLY');
             if (v.maxUses > 0) conds.push(v.maxUses === 1 ? 'ONE-TIME USE' : 'UP TO ' + v.maxUses + ' USES');
-            if (v.expiresAt) conds.push('EXPIRES ' + fmtDate(v.expiresAt));
+            /* expiry is its own line — the member always knows how long
+               the offer has left, in days and in the exact date */
+            var expiryLine = '';
+            if (v.expiresAt) {
+              var end = new Date(v.expiresAt);
+              var days = Math.ceil((end - new Date()) / 86400000);
+              expiryLine = v.state === 'expired'
+                ? '<p class="ipc-wallet-expiry dead">EXPIRED ON ' + fmtDate(v.expiresAt).toUpperCase() + '</p>'
+                : '<p class="ipc-wallet-expiry">EXPIRES ' + fmtDate(v.expiresAt).toUpperCase() +
+                  ' — ' + (days <= 0 ? 'LAST DAY — USE IT TODAY' : days + ' DAY' + (days === 1 ? '' : 'S') + ' LEFT') + '</p>';
+            }
             var usable = v.state === 'available';
             return '<div class="ipc-wallet-card' + (usable ? '' : ' off') + '">' +
               '<div class="ipc-wallet-top"><b class="ipc-wallet-code">' + IPC.esc(v.code) + '</b>' +
@@ -5443,6 +5489,7 @@ img.tc-true{filter:none !important}
               '<p class="ipc-wallet-meta">' + IPC.esc(v.source) + ' · ' + offer +
               (conds.length ? ' · ' + IPC.esc(conds.join(' · ')) : '') + '</p>' +
               (v.label && v.label !== v.code ? '<p class="ipc-wallet-label">' + IPC.esc(v.label) + '</p>' : '') +
+              expiryLine +
               (usable && v.products && v.products.length ? '<p class="ipc-wallet-label">COVERS: ' + IPC.esc(v.products.join(', ')) + '</p>' : '') +
               '</div>';
           }).join('') +
@@ -5994,7 +6041,7 @@ img.tc-true{filter:none !important}
       '<select id="obMethod" class="ipc-ob-in"><option value="gcash">GCASH — WITH REFERENCE</option><option value="cash">CASH — IN PERSON</option></select>' +
       '<input id="obRefNo" class="ipc-ob-in" type="text" placeholder="GCASH REFERENCE # (REQUIRED FOR GCASH)" maxlength="40" autocomplete="off" />' +
       '</div>' +
-      '<input id="obVoucher" class="ipc-ob-in" type="text" placeholder="VOUCHER CODE (OPTIONAL — CLAIMED ON THE MEMBER\'S ACCOUNT)" maxlength="40" autocomplete="off" style="margin-top:8px" />' +
+      '<input id="obVoucher" class="ipc-ob-in" type="text" placeholder="VOUCHER CODE (OPTIONAL — % OFF, ₱ OFF OR FREE SHIPPING — CLAIMED ON THE MEMBER\'S ACCOUNT)" maxlength="40" autocomplete="off" style="margin-top:8px" />' +
       '<div class="ipc-ob-totals">' +
       '<p><span>SUBTOTAL</span><b id="obSubtotal">' + IPC.fmtP(0) + '</b></p>' +
       '<p><span>SHIPPING</span><b id="obShip">—</b></p>' +
@@ -6449,10 +6496,37 @@ img.tc-true{filter:none !important}
     }
     if (key === 'vouchers') {
       var vs = d.vouchers || [];
-      if (!vs.length) return '<p class="mem-empty">NO VOUCHER CLAIMS ON RECORD.</p>';
-      return vs.map(function (v) {
-        return '<div class="mem-line"><span><b style="letter-spacing:.1em">' + IPC.esc(v.code) + '</b><small>REDEEMED ON ORDER ' + IPC.esc(v.orderReference || '—') + '</small></span><small>' + fmtDate(v.createdAt) + '</small></div>';
-      }).join('');
+      /* the member's own voucher INVENTORY — every voucher the club issued
+         to them, with its real state and expiry, then the redemption trail */
+      var inv = d.ownedVouchers || [];
+      var invOrder = { available: 0, paused: 1, used: 2, expired: 3 };
+      var invSorted = inv.slice().sort(function (a, b) {
+        var oa = invOrder[a.state] != null ? invOrder[a.state] : 9;
+        var ob = invOrder[b.state] != null ? invOrder[b.state] : 9;
+        if (oa !== ob) return oa - ob;
+        return 0;
+      });
+      var invStateLbl = { available: 'READY', used: 'USED', expired: 'EXPIRED', paused: 'PAUSED' };
+      var out2 = '<p class="mem-subk">VOUCHER INVENTORY — ' + inv.length + ' ISSUED TO THIS MEMBER</p>';
+      out2 += invSorted.length
+        ? invSorted.map(function (v) {
+            var offer = v.type === 'free_ship' ? 'FREE SHIPPING'
+              : v.type === 'percent' ? v.value + '% OFF' : IPC.fmtP(v.value) + ' OFF';
+            return '<div class="mem-line"><span><b style="letter-spacing:.1em">' + IPC.esc(v.code) + '</b>' +
+              '<small>' + IPC.esc(v.source) + ' · ' + offer +
+              (v.expiresAt ? ' · EXPIRES ' + fmtDate(v.expiresAt) : ' · NO EXPIRY') +
+              (v.maxUses > 0 ? ' · ' + (v.uses || 0) + '/' + v.maxUses + ' USES' : '') + '</small></span>' +
+              '<span class="mem-right"><small>' + fmtDate(v.createdAt) + '</small>' +
+              '<span class="pill ' + ({ available: 'p-paid', used: 'p-under', expired: 'p-failed', paused: 'p-pending' }[v.state] || 'p-pending') + '"><i></i>' + (invStateLbl[v.state] || v.state.toUpperCase()) + '</span></span></div>';
+          }).join('')
+        : '<p class="mem-empty">NO VOUCHERS ISSUED TO THIS MEMBER — BIRTHDAY VOUCHERS, REFERRAL CREDITS AND CLUB OFFERS AIMED AT THEM ALL SHOW HERE.</p>';
+      out2 += '<p class="mem-subk" style="margin-top:16px">REDEMPTION TRAIL — WHAT THEY ACTUALLY CLAIMED</p>';
+      out2 += vs.length
+        ? vs.map(function (v) {
+            return '<div class="mem-line"><span><b style="letter-spacing:.1em">' + IPC.esc(v.code) + '</b><small>REDEEMED ON ORDER ' + IPC.esc(v.orderReference || '—') + '</small></span><small>' + fmtDate(v.createdAt) + '</small></div>';
+          }).join('')
+        : '<p class="mem-empty">NO VOUCHER CLAIMS ON RECORD.</p>';
+      return out2;
     }
     /* account details */
     var removedBlock = m.status === 'removed'
@@ -7221,6 +7295,7 @@ setTimeout(function () {
     '.ipc-voucher-meta{font-family:var(--mono);font-size:9px;line-height:1.9;letter-spacing:.12em;color:var(--faint);text-transform:uppercase;margin-top:7px}',
     '.ipc-voucher-status{font-family:var(--mono);font-size:9px;letter-spacing:.16em;text-transform:uppercase;padding:5px 8px;border:1px solid var(--line-2)}',
     '.ipc-voucher-status.off{opacity:.5}',
+    '.ipc-voucher-status.expired{opacity:1;border-color:#e0392b;color:#e0392b}',
     '.ipc-voucher-actions{display:flex;gap:8px;align-items:center}',
     '.ipc-voucher-box{border:1px solid var(--line-2);padding:12px 14px;margin:12px 0;background:var(--panel)}',
     '.ipc-voucher-box .k{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--faint);margin:0 0 8px}',
@@ -7308,7 +7383,7 @@ setTimeout(function () {
     });
     IPC.api('/api/vouchers/validate', { method: 'POST', body: { code: code, phone: phone, items: items, city: ($('#coCity') && $('#coCity').value.trim()) || undefined, province: ($('#coProvince') && $('#coProvince').value.trim()) || undefined } })
       .then(function (d) {
-        IPC.appliedVoucher = { code: d.code, discountCentavos: d.discountCentavos, userId: IPC.auth && IPC.auth.user && IPC.auth.user.id };
+        IPC.appliedVoucher = { code: d.code, discountCentavos: d.discountCentavos, freeShipping: !!d.freeShipping, userId: IPC.auth && IPC.auth.user && IPC.auth.user.id };
         try { localStorage.setItem('ipc-voucher-code-v1', JSON.stringify({ code: d.code })); } catch (e) {}
         /* one repaint does everything: discount row, shipping, total */
         IPC.renderCheckout();
@@ -7359,7 +7434,7 @@ setTimeout(function () {
       '<form class="ipc-voucher-form" id="ipcVoucherForm">' +
       '<div class="full"><label for="ipcAdmCode">VOUCHER CODE</label><input id="ipcAdmCode" maxlength="32" placeholder="WELCOME10" required /></div>' +
       '<div class="full"><label for="ipcAdmLabel">INTERNAL / DISPLAY LABEL</label><input id="ipcAdmLabel" maxlength="80" placeholder="FIRST ORDER OFFER" /></div>' +
-      '<div><label for="ipcAdmType">DISCOUNT TYPE</label><select id="ipcAdmType"><option value="percent">PERCENTAGE (%)</option><option value="fixed">FIXED AMOUNT (PHP)</option></select></div>' +
+      '<div><label for="ipcAdmType">OFFER TYPE</label><select id="ipcAdmType"><option value="percent">PERCENTAGE (%)</option><option value="fixed">FIXED AMOUNT (PHP)</option><option value="free_ship">FREE SHIPPING — NO SHIPPING FEE</option></select></div>' +
       '<div><label for="ipcAdmValue">DISCOUNT VALUE</label><input id="ipcAdmValue" type="number" min="1" step="1" placeholder="10" required /></div>' +
       '<div><label for="ipcAdmMin">MINIMUM SPEND (PHP)</label><input id="ipcAdmMin" type="number" min="0" step="1" value="0" /></div>' +
       '<div><label for="ipcAdmMax">MAXIMUM USES (0 = UNLIMITED)</label><input id="ipcAdmMax" type="number" min="0" step="1" value="100" /></div>' +
@@ -7367,7 +7442,7 @@ setTimeout(function () {
       '<label class="ipc-voucher-check full"><input id="ipcAdmFirst" type="checkbox" checked /> FIRST IPC ORDER ONLY — ONE CLAIM PER ACCOUNT + MOBILE</label>' +
       '<div class="full"><button class="btn-w" type="submit" style="width:100%;justify-content:center">CREATE VOUCHER</button><p class="form-msg" id="ipcAdmVoucherMsg" role="status" aria-live="polite"></p></div>' +
       '</form></section>' +
-      '<section class="ipc-voucher-card"><p class="ipc-voucher-k">02 / ACTIVE & PAST OFFERS</p><h3>Voucher register<span class="dim">.</span></h3><div id="ipcVoucherList" class="ipc-voucher-list"><p class="adm-empty">LOADING VOUCHERS…</p></div></section>' +
+      '<section class="ipc-voucher-card"><p class="ipc-voucher-k">02 / ACTIVE & PAST OFFERS</p><h3>Voucher register<span class="dim">.</span></h3><p class="ipc-voucher-k" id="ipcVoucherPurgeWrap" style="display:none;margin:10px 0 0"><button type="button" class="btn-o btn-sm danger" id="ipcVoucherPurge">REMOVE ALL EXPIRED</button></p><div id="ipcVoucherList" class="ipc-voucher-list"><p class="adm-empty">LOADING VOUCHERS…</p></div></section>' +
       '</div>';
     usersPane.insertAdjacentElement('afterend', pane);
 
@@ -7376,14 +7451,23 @@ setTimeout(function () {
       host.innerHTML = '<p class="adm-empty">LOADING VOUCHERS…</p>';
       IPC.api('/api/admin/vouchers').then(function (d) {
         var list = d.vouchers || [];
+        /* the purge affordance only exists when something actually expired */
+        var expiredCount = list.filter(function (v) { return v.state === 'expired'; }).length;
+        var purgeWrap = $('#ipcVoucherPurgeWrap');
+        if (purgeWrap) purgeWrap.style.display = expiredCount ? 'block' : 'none';
         if (!list.length) { host.innerHTML = '<p class="adm-empty">NO VOUCHERS YET — CREATE THE FIRST CLUB OFFER.</p>'; return; }
         host.innerHTML = list.map(function (v) {
-          var offer = v.type === 'percent' ? v.value + '% OFF' : IPC.fmtP(v.value) + ' OFF';
+          var offer = v.type === 'free_ship' ? 'FREE SHIPPING'
+            : v.type === 'percent' ? v.value + '% OFF' : IPC.fmtP(v.value) + ' OFF';
           var limit = v.maxUses > 0 ? (v.uses || 0) + ' / ' + v.maxUses + ' USES' : (v.uses || 0) + ' USES · NO LIMIT';
           var expiry = v.expiresAt ? 'ENDS ' + new Date(v.expiresAt).toLocaleDateString('en-PH') : 'NO EXPIRY';
-          return '<article class="ipc-voucher-row"><div><p class="ipc-voucher-code">' + esc(v.code) + ' <span class="ipc-voucher-status ' + (v.active ? '' : 'off') + '">' + (v.active ? 'ACTIVE' : 'PAUSED') + '</span></p>' +
+          var stateLbl = v.state === 'expired' ? 'EXPIRED' : v.state === 'used' ? 'FULLY USED' : (v.active ? 'ACTIVE' : 'PAUSED');
+          var stateCls = v.state === 'expired' ? 'off expired' : (v.active && v.state === 'available' ? '' : 'off');
+          var delBtn = (v.state === 'expired' && !v.engineOwned)
+            ? '<button type="button" class="btn-o btn-sm danger" data-voucher-delete="' + esc(v.code) + '">REMOVE</button>' : '';
+          return '<article class="ipc-voucher-row"><div><p class="ipc-voucher-code">' + esc(v.code) + ' <span class="ipc-voucher-status ' + stateCls + '">' + stateLbl + '</span>' + (v.engineOwned ? ' <span class="ipc-voucher-status off">ENGINE</span>' : '') + '</p>' +
             '<p class="ipc-voucher-meta">' + esc(v.label || '') + ' · ' + offer + ' · MIN ' + IPC.fmtP(v.minSubtotalCentavos || 0) + '<br />' + limit + ' · ' + expiry + (v.firstOrderOnly ? ' · FIRST ORDER ONLY' : '') + '</p></div>' +
-            '<div class="ipc-voucher-actions"><button type="button" class="btn-o btn-sm" data-voucher-toggle="' + esc(v.code) + '" data-active="' + (v.active ? 'false' : 'true') + '">' + (v.active ? 'PAUSE' : 'ACTIVATE') + '</button></div></article>';
+            '<div class="ipc-voucher-actions">' + delBtn + '<button type="button" class="btn-o btn-sm" data-voucher-toggle="' + esc(v.code) + '" data-active="' + (v.active ? 'false' : 'true') + '">' + (v.active ? 'PAUSE' : 'ACTIVATE') + '</button></div></article>';
         }).join('');
       }).catch(function (err) {
         host.innerHTML = '<p class="adm-empty">' + esc((err.message || 'COULD NOT LOAD VOUCHERS').toUpperCase()) + '</p>';
@@ -7402,7 +7486,8 @@ setTimeout(function () {
       ev.preventDefault();
       var form = this;
       var msg = $('#ipcAdmVoucherMsg');
-      var btn = form.querySelector('button[type="submit"]');
+      var btn = form.querySelector('button[type=submit]');
+      var isFreeShip = $('#ipcAdmType').value === 'free_ship';
       btn.disabled = true;
       btn.textContent = 'CREATING…';
       msg.className = 'form-msg';
@@ -7410,7 +7495,7 @@ setTimeout(function () {
         code: $('#ipcAdmCode').value.trim(),
         label: $('#ipcAdmLabel').value.trim(),
         type: $('#ipcAdmType').value,
-        value: Number($('#ipcAdmValue').value),
+        value: isFreeShip ? 0 : Number($('#ipcAdmValue').value),
         minOrderPhp: Number($('#ipcAdmMin').value || 0),
         maxUses: Number($('#ipcAdmMax').value || 0),
         expiresAt: $('#ipcAdmExpiry').value || null,
@@ -7421,6 +7506,7 @@ setTimeout(function () {
         form.reset();
         $('#ipcAdmMax').value = '100';
         $('#ipcAdmFirst').checked = true;
+        syncVoucherTypeFields();
         loadVouchers();
       }).catch(function (err) {
         msg.textContent = (err.message || 'VOUCHER CREATION FAILED').toUpperCase();
@@ -7431,7 +7517,62 @@ setTimeout(function () {
       });
     });
 
+    /* free-shipping vouchers carry no discount value — the value input
+       steps aside while FREE SHIPPING is picked */
+    function syncVoucherTypeFields() {
+      var isFreeShip = $('#ipcAdmType').value === 'free_ship';
+      var val = $('#ipcAdmValue');
+      val.disabled = isFreeShip;
+      if (isFreeShip) { val.value = ''; val.removeAttribute('required'); val.placeholder = 'N/A — SHIPPING IS THE OFFER'; }
+      else { val.setAttribute('required', ''); val.placeholder = '10'; }
+    }
+    $('#ipcAdmType').addEventListener('change', syncVoucherTypeFields);
+    syncVoucherTypeFields();
+
     pane.addEventListener('click', function (ev) {
+      var del = ev.target.closest ? ev.target.closest('[data-voucher-delete]') : null;
+      if (del) {
+        var code = del.getAttribute('data-voucher-delete');
+        IPC.confirm({
+          title: 'REMOVE VOUCHER ' + code + '?',
+          body: 'THIS WIPES THE OFFER OUT OF THE REGISTER. MEMBERS CAN NO LONGER CLAIM IT. EVERY REDEMPTION ALREADY MADE STAYS ON RECORD. THE ACTIVITY LOG KEEPS THE REMOVAL.',
+          confirmLabel: 'REMOVE VOUCHER', kicker: 'VOUCHER REGISTER'
+        }).then(function (yes) {
+          if (!yes) return;
+          del.disabled = true;
+          IPC.api('/api/admin/vouchers/delete', { method: 'POST', body: { code: code } })
+            .then(function (d2) {
+              IPC.toast((d2.message || 'VOUCHER REMOVED').toUpperCase());
+              loadVouchers();
+            })
+            .catch(function (err) {
+              del.disabled = false;
+              IPC.toast((err.message || 'REMOVAL FAILED').toUpperCase());
+            });
+        });
+        return;
+      }
+      var purge = ev.target.closest ? ev.target.closest('#ipcVoucherPurge') : null;
+      if (purge) {
+        IPC.confirm({
+          title: 'REMOVE EVERY EXPIRED VOUCHER?',
+          body: 'EVERY OFFER PAST ITS EXPIRY DATE LEAVES THE REGISTER IN ONE MOVE — REFERRAL, BIRTHDAY AND STILL-ACTIVE OFFERS ARE NEVER TOUCHED. THE ACTIVITY LOG LISTS EVERY CODE REMOVED.',
+          confirmLabel: 'PURGE EXPIRED', kicker: 'VOUCHER REGISTER'
+        }).then(function (yes) {
+          if (!yes) return;
+          purge.disabled = true;
+          IPC.api('/api/admin/vouchers/purge-expired', { method: 'POST', body: {} })
+            .then(function (d2) {
+              IPC.toast((d2.message || 'PURGE DONE').toUpperCase());
+              loadVouchers();
+            })
+            .catch(function (err) {
+              purge.disabled = false;
+              IPC.toast((err.message || 'PURGE FAILED').toUpperCase());
+            });
+        });
+        return;
+      }
       var btn = ev.target.closest('[data-voucher-toggle]');
       if (!btn) return;
       btn.disabled = true;
@@ -8646,7 +8787,7 @@ setTimeout(function () {
       '<label>COLLECTION<select id="csSlug"></select></label>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
       '<label>LAUNCH STATE<select id="csState"><option value="none">NONE — NORMAL</option><option value="announced">ANNOUNCED — EARLY ACCESS WINDOW</option><option value="live">LIVE — PUBLIC DROP</option><option value="soldout">SOLD OUT</option></select></label>' +
-      '<label>TIER GATE<select id="csGate"><option value="none">OPEN TO EVERYONE</option><option value="HOMIE">HOMIE+</option><option value="OG">OG+</option><option value="VIP">VIP ONLY</option></select></label>' +
+      '<label>TIER GATE<select id="csGate"><option value="none">OPEN TO EVERYONE</option><option value="HOMIE">HOMIE+</option><option value="OG">OG+</option><option value="ELITE">ELITE+</option><option value="VIP">VIP ONLY</option></select></label>' +
       '</div>' +
       '<label>PUBLIC DROP OPENS AT (PHT)<input id="csLaunchAt" type="datetime-local" /></label>' +
       '<label>WHY THIS EXISTS — THE COLLECTION\u2019S VOICE<textarea id="csStory" maxlength="600" rows="3" placeholder="One honest paragraph about the run — the reason, the fabric, the mood."></textarea></label>' +
