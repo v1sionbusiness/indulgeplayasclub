@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- IPC BUILD 2026-11-24 — v38 console shell: the admin sidebar becomes a true slide-in drawer on tablet and mobile (hamburger, backdrop, ESC, auto-close) and every tab carries a real line icon — payment workflow untouched -->
+<!-- IPC BUILD 2026-12-08 — v39 manual verification + GCash: IPC Pay becomes an advisory signal reader again, the club approves/rejects every payment by hand (POST /api/admin/payments/review, CAS-guarded, 2-strike cooldown kept), the Maya QR is replaced by the club GCash — 0910 425 7010, CHIA S. — and the admin payments workspace is rebuilt for phones -->
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>INDULGE PLAYAS CLUB — Local Clothing Brand from the Philippines</title>
 <meta name="description" content="INDULGE PLAYAS CLUB is a small independent clothing brand from the Philippines. Heavyweight pieces, limited numbered runs, IPC Pay verified by hand. Strictly for playas only. Since 2023." />
-<meta name="keywords" content="Indulge Playas Club, IPC, Filipino streetwear, Philippines clothing brand, limited drops, QR Ph payment, Strictly for Playas Only" />
+<meta name="keywords" content="Indulge Playas Club, IPC, Filipino streetwear, Philippines clothing brand, limited drops, GCash payment, Strictly for Playas Only" />
 <meta property="og:title" content="INDULGE PLAYAS CLUB — STRICTLY FOR PLAYAS ONLY" />
 <meta property="og:description" content="Heavyweight pieces, limited numbered runs, made in PH — paid through IPC Pay and verified by hand." />
 <meta property="og:site_name" content="INDULGE PLAYAS CLUB" />
@@ -400,8 +400,13 @@ textarea.inp{min-height:110px;resize:vertical}
 .tr-step.rejected .tr-k{color:rgba(140,47,38,.65)}
 .pay-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:56px;align-items:start}
 .pay-panel{border:1px solid var(--line);background:var(--panel);padding:28px;position:sticky;top:100px}
-.qr-panel{background:var(--white);padding:18px;display:flex;align-items:center;justify-content:center}
-.qr-img{width:100%;max-width:280px;height:auto;filter:none}
+.gcash-card{background:var(--white);padding:30px 22px 24px;text-align:center;border:1px solid var(--line-2);box-shadow:0 18px 50px rgba(0,0,0,.08)}
+.gc-k{font-family:var(--mono);font-size:9px;letter-spacing:.3em;color:var(--faint);text-transform:uppercase}
+.gc-wallet{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.42em;text-transform:uppercase;margin:12px 0 6px;color:var(--text)}
+.gc-num{font-family:var(--mono);font-size:clamp(24px,6vw,32px);font-weight:700;letter-spacing:.08em;color:var(--text)}
+.gc-name{font-family:var(--mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--text);margin-top:4px}
+.gc-copy{margin-top:14px}
+.gc-note{font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--faint);text-transform:uppercase;margin-top:14px;line-height:1.8}
 .qr-notice{font-family:var(--mono);font-size:9px;letter-spacing:.14em;line-height:1.8;color:var(--black);background:var(--white);border:1px dashed var(--black);padding:12px 14px;margin-top:14px;text-transform:uppercase;font-weight:700}
 .pay-amount{font-family:var(--mono);font-size:26px;font-weight:700;margin-top:20px}
 .pay-amount-k{font-family:var(--mono);font-size:9px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase}
@@ -583,6 +588,10 @@ textarea.inp{min-height:110px;resize:vertical}
 .fx-panel.fx-review{border-left-color:var(--faint)}
 .fx-panel.fx-flagged{border-left-color:#e0392b}
 .fx-verdict{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;margin-bottom:8px;color:var(--text)}
+.ipc-verdict-row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.ipc-verdict-row .btn-w,.ipc-verdict-row .btn-o{flex:1 1 auto;min-height:46px}
+.btn-o.danger{border-color:#e0392b;color:#e0392b}
+.btn-o.danger:hover{background:#e0392b;color:var(--white)}
 .fx-gate{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);line-height:1.9}
 .fx-gate b{color:var(--text)}
 .fx-reason{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#e0392b;line-height:1.9;margin-top:8px}
@@ -1321,6 +1330,33 @@ img.tc-true{filter:none !important}
   .adm-top-clock{display:none}
   .adm-top-who{flex:1;max-width:none}
 }
+@media(max-width:640px){
+  /* phone admin workspace — the payments queue is where thumbs get tapped:
+     proof goes full-width, every verdict button lands a full-row tap
+     target, and the decision modal fits the screen edge to edge */
+  .pay-card{grid-template-columns:1fr;gap:14px;padding:16px}
+  .pay-card .proof-thumb{width:100%;height:200px;cursor:zoom-in}
+  .pc-head{gap:8px;flex-wrap:wrap}
+  .pc-ref{font-size:12px;word-break:break-all}
+  .pc-meta{font-size:10px}
+  .ipc-verdict-row{flex-direction:column;gap:8px;margin-top:12px}
+  .ipc-verdict-row .btn-w,.ipc-verdict-row .btn-o{width:100%;flex:none;min-height:50px;font-size:12px}
+  .fx-panel{padding:10px 12px}
+  .fx-verdict{font-size:9.5px;letter-spacing:.14em;line-height:1.6}
+  .fx-gate{font-size:10px}
+  .fx-sig{font-size:10px}
+  .fx-meta{font-size:9px}
+  .ipc-cf-overlay{padding:14px}
+  .ipc-cf-card{max-width:100%;padding:22px 18px 18px}
+  .ipc-cf-title{font-size:20px}
+  .ipc-cf-body{font-size:11px}
+  .ipc-cf-actions{flex-wrap:wrap}
+  .ipc-cf-actions .ipc-cf-btn{flex:1 1 auto;min-height:46px}
+  .ipc-cf-input{font-size:13px}
+  .adm-detail-grid{grid-template-columns:1fr}
+  .adm-line{font-size:10px}
+  .mem-line{font-size:11px}
+}
 </style>
 <link rel="canonical" href="https://indulgeplayasclub.onrender.com/" />
 <meta property="og:site_name" content="INDULGE PLAYAS CLUB" />
@@ -1337,7 +1373,7 @@ img.tc-true{filter:none !important}
 <meta name="twitter:image" content="https://indulgeplayasclub.onrender.com/assets/img/ipc-share.jpg" />
 <meta name="theme-color" content="#0a0a0a" />
 <script type="application/ld+json" id="ipcOrgJsonLd">
-{"@context":"https://schema.org","@type":"ClothingStore","name":"INDULGE PLAYAS CLUB","alternateName":"IPC","slogan":"STRICTLY FOR PLAYAS ONLY","url":"https://indulgeplayasclub.onrender.com/","logo":"https://indulgeplayasclub.onrender.com/assets/img/ipc-share.jpg","image":"https://indulgeplayasclub.onrender.com/assets/img/ipc-share.jpg","foundingDate":"2023","address":{"@type":"PostalAddress","addressCountry":"PH"},"sameAs":["https://www.instagram.com/indulgeplayasclub","https://www.facebook.com/indulgeplayasclub"],"paymentAccepted":"QR Ph via Maya, IPC Pay verification","currenciesAccepted":"PHP"}
+{"@context":"https://schema.org","@type":"ClothingStore","name":"INDULGE PLAYAS CLUB","alternateName":"IPC","slogan":"STRICTLY FOR PLAYAS ONLY","url":"https://indulgeplayasclub.onrender.com/","logo":"https://indulgeplayasclub.onrender.com/assets/img/ipc-share.jpg","image":"https://indulgeplayasclub.onrender.com/assets/img/ipc-share.jpg","foundingDate":"2023","address":{"@type":"PostalAddress","addressCountry":"PH"},"sameAs":["https://www.instagram.com/indulgeplayasclub","https://www.facebook.com/indulgeplayasclub"],"paymentAccepted":"GCash, IPC Pay manual verification","currenciesAccepted":"PHP"}
 </script>
 </head>
 <body>
@@ -1349,8 +1385,8 @@ img.tc-true{filter:none !important}
 <header class="nav" id="nav">
   <div class="topstrip" aria-hidden="true">
     <div class="mtrack">
-      <div class="mitems"><span>SHIPPING BY LOCATION — FLAT RATE IN METRO MANILA</span><span>STRICTLY FOR PLAYAS ONLY</span><span>EST. 2023 — PH</span><span>IPC PAY — QR ONLY</span><span>SMALL BATCHES ONLY</span></div>
-      <div class="mitems"><span>SHIPPING BY LOCATION — FLAT RATE IN METRO MANILA</span><span>STRICTLY FOR PLAYAS ONLY</span><span>EST. 2023 — PH</span><span>IPC PAY — QR ONLY</span><span>SMALL BATCHES ONLY</span></div>
+      <div class="mitems"><span>SHIPPING BY LOCATION — FLAT RATE IN METRO MANILA</span><span>STRICTLY FOR PLAYAS ONLY</span><span>EST. 2023 — PH</span><span>IPC PAY — GCASH · VERIFIED BY HAND</span><span>SMALL BATCHES ONLY</span></div>
+      <div class="mitems"><span>SHIPPING BY LOCATION — FLAT RATE IN METRO MANILA</span><span>STRICTLY FOR PLAYAS ONLY</span><span>EST. 2023 — PH</span><span>IPC PAY — GCASH · VERIFIED BY HAND</span><span>SMALL BATCHES ONLY</span></div>
     </div>
   </div>
   <nav class="nav-inner" aria-label="Main navigation">
@@ -1901,7 +1937,7 @@ img.tc-true{filter:none !important}
         </details>
         <details class="faq-item reveal-sm" style="--d:.1s">
           <summary>How do I pay?<span class="plus" aria-hidden="true"></span></summary>
-          <p class="a">Online orders pay through IPC Pay (QR) at checkout — scan, send, submit your proof of payment, and the club verifies every payment by hand before anything ships. Cards and e-wallet checkouts are coming soon — for now the QR is the only live method. Meetup orders can also be settled with GCash or cash — no hidden fees, ever.</p>
+          <p class="a">Online orders pay through IPC Pay (GCash) at checkout — send to the club's GCash, submit your reference number and payment screenshot, and the club verifies every payment by hand before anything ships. Cards and direct e-wallet checkouts are coming soon — for now GCash is the only live method. Meetup orders can also be settled with GCash or cash — no hidden fees, ever.</p>
         </details>
         <details class="faq-item reveal-sm" style="--d:.15s">
           <summary>How much is shipping?<span class="plus" aria-hidden="true"></span></summary>
@@ -2017,8 +2053,8 @@ img.tc-true{filter:none !important}
     </div>
 
     <div class="terms-block reveal-sm">
-      <h3>02 — PRICES &amp; PAYMENT (QR ONLY FOR NOW)</h3>
-      <p>Online orders are paid through IPC Pay — the club's own QR checkout. Scan the QR, send the EXACT order total, then submit the reference number from your e-wallet receipt on the payment screen. Meetup orders can be settled with GCash or cash in person.</p>
+      <h3>02 — PRICES &amp; PAYMENT (GCASH ONLY FOR NOW)</h3>
+      <p>Online orders are paid through IPC Pay — the club's own GCash checkout. Send the EXACT order total to the club's GCash (0910 425 7010 — CHIA S.), then submit the reference number from your GCash receipt together with the payment screenshot on the payment screen. The club verifies every payment by hand before the order unlocks. Meetup orders can be settled with GCash or cash in person.</p>
       <ul>
         <li>QR payments are the only live method right now. Card payments and e-wallet checkouts are marked COMING SOON and cannot be used yet.</li>
         <li>The total is locked in writing the moment the order is placed — no surprise fees, ever.</li>
@@ -2261,7 +2297,7 @@ img.tc-true{filter:none !important}
         <p class="sum-row total"><span>TOTAL</span><b id="coTotal">₱0</b></p>
         <p class="co-ship-note" id="coShipNote">RATE SHOWS ONCE PROVINCE + CITY ARE IN — FROM ₱60.00 IN METRO MANILA</p>
       </div>
-      <p class="pay-note">THE TOTAL IS LOCKED IN WRITING THE MOMENT THE ORDER IS PLACED. PAYMENT HAPPENS ON THE NEXT SCREEN VIA IPC PAY — QR ONLY FOR NOW, CARDS AND E-WALLETS ARE COMING SOON.</p>
+      <p class="pay-note">THE TOTAL IS LOCKED IN WRITING THE MOMENT THE ORDER IS PLACED. PAYMENT HAPPENS ON THE NEXT SCREEN VIA GCASH — SEND, SCREENSHOT, SUBMIT. CARDS AND DIRECT E-WALLET CHECKOUTS ARE COMING SOON.</p>
       <p class="pay-note">TOTAL IN YOUR CURRENCY: <span id="coUsd">—</span> (APPROXIMATION — IPC BILLS IN PESOS).</p>
       <div class="duty-note"><p>SHIPPING IS PRICED BY LOCATION — THE EXACT RATE SHOWS BEFORE YOU CONFIRM. INTERNATIONAL ORDERS: ANY CUSTOMS DUTIES OR TAXES ON ARRIVAL ARE THE BUYER'S SIDE OF THE DEAL.</p></div>
     </aside>
@@ -2273,12 +2309,12 @@ img.tc-true{filter:none !important}
      ================================================================ -->
 <div class="view" id="v-pay">
   <div class="pay-wrap">
-    <p class="pay-brand-line reveal-sm">IPC PAY &middot; QR ONLY</p>
-    <h2 class="pay-title reveal">Scan. Send.<br /><span class="ts">Verified by hand.</span></h2>
-    <p class="pay-sub reveal-sm">IPC Pay is the club's own checkout. Every order is paid by QR and checked by a human before anything ships — no card forms, no middlemen, no hidden fees.</p>
+    <p class="pay-brand-line reveal-sm">IPC PAY &middot; GCASH</p>
+    <h2 class="pay-title reveal">Send. Screenshot.<br /><span class="ts">Verified by hand.</span></h2>
+    <p class="pay-sub reveal-sm">IPC Pay is the club's own checkout. Every order is paid by GCash and checked by a human before anything ships — no card forms, no middlemen, no hidden fees.</p>
     <div class="pay-grid" style="margin-top:52px">
       <div class="pay-panel reveal">
-        <div id="ipcLiveQr" class="qr-panel" role="img" aria-label="Official Maya QR Ph payment code"></div>
+        <div id="ipcLiveQr" class="gcash-card" aria-label="GCash payment details — 0910 425 7010, CHIA S."></div>
       </div>
       <div class="pay-instructions reveal-sm">
         <h3>How a checkout runs</h3>
@@ -2293,15 +2329,15 @@ img.tc-true{filter:none !important}
           <div class="pay-step">
             <span class="num">02</span>
             <div>
-              <h4>SCAN THE QR</h4>
-              <p>Scan the IPC Pay QR with your e-wallet or banking app and send the EXACT order total.</p>
+              <h4>SEND VIA GCASH</h4>
+              <p>Send the EXACT order total to the club's GCash — 0910 425 7010, CHIA S. — copy it right off the card.</p>
             </div>
           </div>
           <div class="pay-step">
             <span class="num">03</span>
             <div>
               <h4>SUBMIT YOUR PROOF</h4>
-              <p>Type the reference number from your receipt and attach the payment screenshot. Your payment moves to UNDER VERIFICATION.</p>
+              <p>Type the reference number from your GCash receipt and attach the payment screenshot. Your payment moves to UNDER VERIFICATION.</p>
             </div>
           </div>
           <div class="pay-step">
@@ -2318,17 +2354,17 @@ img.tc-true{filter:none !important}
           <span class="pill p-paid"><i></i>PAID</span>
           <span class="pill p-failed"><i></i>FAILED</span>
         </div>
-        <p class="pay-note">MEETUP ORDERS CAN STILL BE SETTLED WITH GCASH OR CASH IN PERSON — IPC PAY IS FOR ONLINE ORDERS. IPC PAY READS EVERY PROOF AND GIVES ITS OWN VERDICT — CLEAN RECEIPTS CONFIRM AUTOMATICALLY; EDITED, AI-MADE OR MISMATCHED ONES ARE REJECTED WITH THE REASON. QUESTIONS ABOUT A PAYMENT? DM <a href="https://www.instagram.com/indulgeplayasclub" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">@INDULGEPLAYASCLUB</a>.</p>
+        <p class="pay-note">MEETUP ORDERS CAN STILL BE SETTLED WITH GCASH OR CASH IN PERSON — IPC PAY IS FOR ONLINE ORDERS. EVERY PROOF IS CHECKED BY A HUMAN ON THE CLUB SIDE — CLEAN RECEIPTS ARE ACCEPTED WITH A PAYOUT EMAIL; MISMATCHED, REUSED OR TAMPERED ONES ARE REJECTED WITH THE REASON. QUESTIONS ABOUT A PAYMENT? DM <a href="https://www.instagram.com/indulgeplayasclub" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">@INDULGEPLAYASCLUB</a>.</p>
       </div>
     </div>
     <div class="methods">
       <div class="method live reveal">
         <span class="method-tag live">LIVE</span>
         <div class="m-ic" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="2.6" height="2.6"/><rect x="17.4" y="14" width="2.6" height="2.6"/><rect x="14" y="17.4" width="2.6" height="2.6"/><rect x="17.4" y="17.4" width="2.6" height="2.6"/></svg>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><line x1="10.2" y1="5.4" x2="13.8" y2="5.4"/><path d="M10.5 16.5c0-.8.7-1.4 1.5-1.4s1.5.6 1.5 1.4"/></svg>
         </div>
-        <h3>QR — IPC PAY</h3>
-        <p>The live method. Scan, send the exact total, submit your proof — the club verifies every payment by hand before anything ships.</p>
+        <h3>GCASH — IPC PAY</h3>
+        <p>The live method. Send to 0910 425 7010 (CHIA S.), submit your reference and screenshot — the club verifies every payment by hand before anything ships.</p>
       </div>
       <div class="method soon reveal" style="--d:.1s">
         <span class="method-tag soon">COMING SOON</span>
@@ -2336,7 +2372,7 @@ img.tc-true{filter:none !important}
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="6.5" y1="15" x2="11" y2="15"/></svg>
         </div>
         <h3>CARDS</h3>
-        <p>Visa, Mastercard and friends — in the lab. Not usable yet; the QR is the only live checkout for now.</p>
+        <p>Visa, Mastercard and friends — in the lab. Not usable yet; GCash is the only live checkout for now.</p>
       </div>
       <div class="method soon reveal" style="--d:.2s">
         <span class="method-tag soon">COMING SOON</span>
@@ -2344,7 +2380,7 @@ img.tc-true{filter:none !important}
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M14 12h6"/><circle cx="14.5" cy="12" r=".8" fill="currentColor" stroke="none"/></svg>
         </div>
         <h3>E-WALLETS</h3>
-        <p>Direct GCash / Maya checkout — coming soon. For now the QR covers every online order.</p>
+        <p>Direct in-app GCash checkout — in the lab. For now you send to the club's GCash number and the team verifies.</p>
       </div>
     </div>
   </div>
@@ -2377,12 +2413,12 @@ img.tc-true{filter:none !important}
           <p class="pay-amount" id="poAmount">₱0</p>
           <p class="pay-ref-line" id="poRefs">—</p>
           <div id="poReceipt" style="display:none"></div>
-          <div id="ipcLiveQrOrder" class="qr-panel" style="margin-top:18px" role="img" aria-label="Official Maya QR Ph payment code"></div>
+          <div id="ipcLiveQrOrder" class="gcash-card" style="margin-top:18px" aria-label="GCash payment details — 0910 425 7010, CHIA S."></div>
           <div class="pay-items-mini" id="poItems"></div>
         </div>
         <div class="pay-instructions">
           <h3 id="poHeadline">Pay your order.</h3>
-          <p class="pay-sub" id="poStatusCopy">Scan the QR, send the exact total, then submit the reference number from your e-wallet receipt below.</p>
+          <p class="pay-sub" id="poStatusCopy">Send to the club's GCash, send the exact total, then submit the reference number from your GCash receipt below.</p>
           <a href="#/cart" class="btn-o btn-sm" id="poReturnCart" data-route="cart" style="display:none;margin:14px 0">RETURN TO YOUR BAG</a>
           <form class="ref-form" id="refForm" novalidate>
             <div class="field">
@@ -2390,7 +2426,7 @@ img.tc-true{filter:none !important}
               <input class="inp" id="refNo" type="text" maxlength="40" placeholder="E.G. 9021 4567 8823" autocomplete="off" />
             </div>
             <div class="field">
-              <label for="proofFile">PAYMENT SCREENSHOT (REQUIRED — ORIGINAL MAYA SCREENSHOT, JPG / PNG, 5MB MAX)</label>
+              <label for="proofFile">PAYMENT SCREENSHOT (REQUIRED — ORIGINAL GCASH SCREENSHOT, JPG / PNG, 5MB MAX)</label>
               <div class="proof-row">
                 <input class="inp" id="proofFile" type="file" accept="image/jpeg,image/jpg,image/png" style="padding:11px" />
               </div>
@@ -2399,7 +2435,7 @@ img.tc-true{filter:none !important}
             <button type="submit" class="btn-w" id="refSubmit">SUBMIT PAYMENT PROOF</button>
             <p class="form-msg" id="refMsg" role="status" aria-live="polite"></p>
           </form>
-          <p class="pay-note">UPLOADING PROOF MOVES YOUR PAYMENT TO UNDER VERIFICATION — IPC PAY READS THE RECEIPT AND GIVES ITS OWN VERDICT: CLEAN RECEIPTS CONFIRM THEMSELVES; EDITED, AI-MADE, REUSED OR MISMATCHED ONES ARE REJECTED AUTOMATICALLY WITH THE REASON. A CLAIM WITHOUT THE SCREENSHOT CANNOT BE VERIFIED — THE ORIGINAL MAYA SCREENSHOT IS REQUIRED. PAID BY MEETUP OR ALREADY SENT? DM @INDULGEPLAYASCLUB AND WE'LL SORT IT.</p>
+          <p class="pay-note">UPLOADING PROOF MOVES YOUR PAYMENT TO UNDER VERIFICATION — THE IPC TEAM CHECKS EVERY PAYMENT BY HAND AGAINST THE CLUB RECORDS AND EMAILS YOU THE MOMENT IT IS DECIDED. A CLAIM WITHOUT THE SCREENSHOT CANNOT BE VERIFIED — THE ORIGINAL GCASH SCREENSHOT IS REQUIRED. PAID BY MEETUP OR ALREADY SENT? DM @INDULGEPLAYASCLUB AND WE'LL SORT IT.</p>
         </div>
       </div>
     </div>
@@ -3201,7 +3237,7 @@ img.tc-true{filter:none !important}
      differs from this one, the app refreshes itself so every visitor is
      always on the build the club shipped. Bump BOTH stamps together —
      this one and BUILD_STAMP in server.js. ---- */
-  var IPC_BUILD = 'ipc-v38-20261124-console-drawer-icons';
+  var IPC_BUILD = 'ipc-v39-20261208-gcash-manual-verification';
   IPC.BUILD = IPC_BUILD;
   var __ipcReloadGuard = 0;
   function __ipcBuildCheck() {
@@ -4161,7 +4197,7 @@ img.tc-true{filter:none !important}
       '<div class="spec-row"><dt>COLORWAYS</dt><dd>' + esc(p.colors.join(' · ')) + '</dd></div>' +
       (p.modelInfo ? '<div class="spec-row"><dt>MODEL</dt><dd>' + esc(p.modelInfo) + '</dd></div>' : '') +
       '<div class="spec-row"><dt>SHIPPING</dt><dd>PRICED BY LOCATION — FLAT RATE AROUND METRO MANILA, ZONE RATES BEYOND. MEETUPS AROUND METRO MANILA.</dd></div>' +
-      '<div class="spec-row"><dt>PAYMENT</dt><dd>IPC Pay (QR Ph via Maya) at checkout — verified by hand before anything ships.</dd></div>';
+      '<div class="spec-row"><dt>PAYMENT</dt><dd>GCash at checkout — every payment verified by hand before anything ships.</dd></div>';
     /* early-access state on a gated collection */
     var col = (IPC.COLLECTIONS || []).filter(function (c) { return c.slug === p.collection; })[0];
     if (col && col.launchState === 'announced') {
@@ -4688,24 +4724,32 @@ img.tc-true{filter:none !important}
     });
   });
 
-  /* Official Maya QR Ph code. Exact payload decoded from the merchant image supplied by the owner. */
-  function drawIpcQr() {
-    var data = 'data:image/png;base64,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';
+  /* GCash payment details — the club's own e-wallet destination.
+     The old Maya QR image is GONE: members now send to the GCash
+     number below, then submit their reference + screenshot. */
+  var GCASH_NUMBER_RAW = '09104257010';
+  var GCASH_NUMBER_DISPLAY = '0910 425 7010';
+  var GCASH_NAME = 'CHIA S.';
+  function renderGcashCard() {
     ['ipcLiveQr','ipcLiveQrOrder'].forEach(function(id) {
       var host = document.getElementById(id);
       if (!host || host.getAttribute('data-ready') === '1') return;
-      var img = document.createElement('img');
-      img.className = 'qr-img';
-      img.src = data;
-      img.alt = 'Official Maya QR Ph payment code for ANCEL JAMES CLAUDIO';
-      img.decoding = 'sync';
-      img.loading = 'eager';
-      host.replaceChildren(img);
+      host.className = 'gcash-card';
+      host.removeAttribute('role');
+      host.innerHTML =
+        '<p class="gc-k">SEND YOUR PAYMENT TO</p>' +
+        '<p class="gc-wallet">GCASH</p>' +
+        '<p class="gc-num">' + GCASH_NUMBER_DISPLAY + '</p>' +
+        '<p class="gc-name">' + GCASH_NAME + '</p>' +
+        '<button type="button" class="copy-btn ghost gc-copy" data-gnum="' + GCASH_NUMBER_RAW + '">COPY GCASH NUMBER</button>' +
+        '<p class="gc-note">SEND THE EXACT ORDER TOTAL &middot; SCREENSHOT YOUR RECEIPT &middot; SUBMIT IT BELOW WITH THE REFERENCE NUMBER</p>';
+      var btn = host.querySelector('[data-gnum]');
+      if (btn) btn.addEventListener('click', function () { IPC.copyText(GCASH_NUMBER_RAW, 'GCASH NUMBER'); });
       host.setAttribute('data-ready','1');
     });
   }
-  IPC.drawIpcQr = drawIpcQr;
-  drawIpcQr(); /* render the official QR into both panels at boot — was previously never invoked */
+  IPC.renderGcashCard = renderGcashCard;
+  renderGcashCard(); /* render the GCash details into both panels at boot */
   /* ---------------- IPC PAY ORDER SCREEN ---------------- */
   var poState = { ref: null, timer: null, status: null, paidHandledRef: null, trkStatus: null };
   IPC.stopPayPoll = function () {
@@ -4779,18 +4823,20 @@ img.tc-true{filter:none !important}
     } else if (pay.status === 'failed') {
       if (IPC.restorePendingBag) IPC.restorePendingBag(order.items || []);
       headline.textContent = 'Payment rejected.';
-      copy.textContent = pay.machineNote
-        ? 'IPC PAY READ YOUR SCREENSHOT AND REJECTED IT AUTOMATICALLY — ' + pay.machineNote + ' YOUR UNPAID ITEMS ARE BACK IN YOUR BAG.'
+      copy.textContent = pay.rejectionReason
+        ? 'THE CLUB COULD NOT VERIFY THIS PAYMENT — ' + pay.rejectionReason.toUpperCase() + ' YOUR UNPAID ITEMS ARE BACK IN YOUR BAG.'
+        : pay.machineNote
+        ? 'THE CLUB COULD NOT VERIFY THIS PAYMENT — ' + pay.machineNote + ' YOUR UNPAID ITEMS ARE BACK IN YOUR BAG.'
         : 'The club could not verify this payment. Your unpaid items have been returned to your bag. Start a fresh checkout after checking your payment details.';
       if (returnCart) returnCart.style.display = 'inline-flex';
       form.style.display = 'none';
     } else if (pay.status === 'under_verification') {
       headline.textContent = 'Verifying your payment.';
-      copy.textContent = 'PROOF RECEIVED — IPC PAY IS READING YOUR PAYMENT. CONFIRMATION IS AUTOMATIC AND THIS PAGE UPDATES ITSELF — LEAVE IT OPEN OR COME BACK FROM YOUR ACCOUNT ANY TIME.';
+      copy.textContent = 'PROOF RECEIVED — THE IPC TEAM IS VERIFYING YOUR PAYMENT BY HAND RIGHT NOW. THIS PAGE UPDATES ITSELF THE MOMENT THE CLUB DECIDES — LEAVE IT OPEN OR COME BACK FROM YOUR ACCOUNT ANY TIME.';
       form.style.display = 'none';
     } else {
       headline.textContent = 'Pay your order.';
-      copy.textContent = 'Scan the QR, send the exact total, then submit the reference number from your e-wallet receipt below.';
+      copy.textContent = 'Send to GCASH — 0910 425 7010 (CHIA S.), send the exact total, then submit the reference number from your GCash receipt below.';
       form.style.display = 'flex';
     }
     if (pay.refNo) $('#refNo').value = pay.refNo;
@@ -4968,7 +5014,7 @@ img.tc-true{filter:none !important}
     var fileInput = $('#proofFile');
     var file = fileInput && fileInput.files && fileInput.files[0];
     if (!file) {
-      show('THE MAYA SCREENSHOT IS REQUIRED — IPC PAY VERIFIES THE RECEIPT IMAGE ITSELF, NOT JUST THE REFERENCE NUMBER.', false);
+      show('THE GCASH SCREENSHOT IS REQUIRED — THE CLUB VERIFIES THE RECEIPT IMAGE ITSELF, NOT JUST THE REFERENCE NUMBER.', false);
       return;
     }
     var submitBody = function (proofDataUrl) {
@@ -5101,27 +5147,25 @@ img.tc-true{filter:none !important}
     if (s.indexOf('@') >= 0 || s.indexOf('ADMIN:') === 0 || s === 'IPC PAY AUTO READER' || s === 'MAYA WEBHOOK') return 'IPC TEAM';
     return by;
   };
-  /* IPC PAY READ — the machine's verdict card on a proof. The machine
-     decides every proof: clean reads approve themselves, decisive bad
-     evidence is rejected with the reason spelled out. The card is
-     read-only — no admin approve/reject exists. */
+  /* IPC PAY READ — the machine's ADVISORY signal card on a proof. The
+     machine never decides: it flags reuse, editor signatures, AI-made
+     images and OCR mismatches so the admin's hand is informed. The
+     verdict itself is two buttons — APPROVE / REJECT — right below. */
   IPC.fxHTML = function (p) {
     var a = p.autoRead;
     if (!a) {
       if (!p.proofDataUrl) return '';
       return p.status === 'under_verification'
-        ? '<p class="fx-pending">IPC PAY IS READING THIS SCREENSHOT — ITS VERDICT DECIDES IT</p>'
+        ? '<p class="fx-pending">IPC PAY IS READING THIS SCREENSHOT — ADVISORY SIGNALS LAND HERE FOR THE ADMIN. THE CLUB DECIDES BY HAND EITHER WAY.</p>'
         : '';
     }
     var sevRank = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
     var sigs = (a.signals || []).slice().sort(function (x, y) { return (sevRank[y.severity] || 0) - (sevRank[x.severity] || 0); });
-    var top = sigs.length && sevRank[sigs[0].severity] >= 2 ? sigs[0] : null;
-    var cls = a.pass ? ' fx-pass' : (a.verdict === 'AUTO_REJECTED' ? ' fx-flagged' : ' fx-review');
-    var verdict = a.pass ? 'IPC PAY READ — CLEAN, AUTO-APPROVED'
-      : (a.verdict === 'AUTO_REJECTED' ? 'IPC PAY READ — REJECTED AUTOMATICALLY'
-      : 'IPC PAY READ — READ INCOMPLETE — RESUBMIT THE SCREENSHOT');
+    var flags = a.machineFlags || a.rejectReasons || [];
+    var cls = a.pass ? ' fx-pass' : (flags.length ? ' fx-flagged' : ' fx-review');
+    var verdict = 'IPC PAY SIGNALS — ADVISORY ONLY — THE CLUB DECIDES BY HAND';
     var check = function (ok, word) { return '<b>' + (ok ? word + ' ✓' : word + ' ✗') + '</b>'; };
-    var gates = check(a.mayaOk, 'MAYA MARKER') + ' — ' + check(a.refOk, 'REFERENCE' + (a.refFuzzy ? ' (OCR-FOLDED)' : '')) + ' — ' + check(a.amountOk, 'AMOUNT');
+    var gates = check(a.mayaOk, 'E-WALLET MARKER') + ' — ' + check(a.refOk, 'REFERENCE' + (a.refFuzzy ? ' (OCR-FOLDED)' : '')) + ' — ' + check(a.amountOk, 'AMOUNT');
     if (a.amountReadCentavos && !a.amountOk) {
       gates += '<br />MACHINE READ ' + IPC.fmtP(a.amountReadCentavos) + ' VS ORDER ' + IPC.fmtP(p.amountCentavos) + (a.amountSource ? ' (' + a.amountSource.toUpperCase() + ')' : '');
     }
@@ -5136,8 +5180,8 @@ img.tc-true{filter:none !important}
     if (f.copyMove && f.copyMove.verdict && f.copyMove.verdict !== 'na') meta.push('DUPLICATE-REGION SCAN: ' + f.copyMove.verdict.toUpperCase() + (f.copyMove.duplicatePairs ? ' (' + f.copyMove.duplicatePairs + ' PAIRS)' : ''));
     if (f.reuse) meta.push('FINGERPRINT ' + (f.hashShort || '…') + (f.reuse === 'paid_elsewhere' ? ' — ALREADY PAID ANOTHER ORDER' : f.reuse === 'pending_elsewhere' ? ' — ON ANOTHER OPEN ORDER' : ' — UNIQUE'));
     if (a.ocrPasses) meta.push('OCR PASSES: ' + a.ocrPasses + (a.prepPass ? ' (CLEANED COPY)' : ''));
-    var reasonLine = (!a.pass && a.verdict === 'AUTO_REJECTED' && a.reason)
-      ? '<p class="fx-reason">' + IPC.esc(a.reason) + '</p>' : '';
+    var reasonLine = flags.length
+      ? flags.map(function (r) { return '<p class="fx-reason">' + IPC.esc(r) + '</p>'; }).join('') : '';
     return '<div class="fx-panel' + cls + '">' +
       '<p class="fx-verdict">' + verdict + '</p>' +
       '<p class="fx-gate">' + gates + '</p>' +
@@ -5160,12 +5204,17 @@ img.tc-true{filter:none !important}
         '<p class="pc-meta">' + IPC.fmtP(p.amountCentavos) + ' — ORDER ' + IPC.esc(p.orderReference) + ' — ' + fmtDate(p.createdAt) + '</p>' +
         '<p class="pc-meta">BUYER: ' + IPC.esc(ord.email || '—') + ' — ' + IPC.esc(ord.customerName || '') + ' — ' + IPC.esc(ord.city || '') + ', ' + IPC.esc(ord.province || '') + '</p>' +
         '<p class="pc-meta">E-WALLET REF: <b>' + IPC.esc(p.refNo || 'NOT SUBMITTED') + '</b>' +
-          (decided && p.reviewedBy ? ' — REVIEWED BY ' + IPC.esc(IPC.teamLabel(p.reviewedBy)) + (p.verifiedAt ? ' · ' + fmtDate(p.verifiedAt) : '') : '') + '</p>' +
+          (decided && p.reviewedBy ? ' — DECIDED BY ' + IPC.esc(p.reviewedBy) + (p.verifiedAt ? ' · ' + fmtDate(p.verifiedAt) : '') + (p.decisionSource === 'admin_manual' ? ' · MANUAL' : '') : '') + '</p>' +
         '<div class="pc-items">' + (ord.items || []).map(function (it) {
           return '<p class="co-line"><span>' + IPC.esc(it.name) + ' · ' + IPC.esc(it.size) + ' × ' + it.qty + '</span><span>' + IPC.fmtP(it.priceCentavos * it.qty) + '</span></p>';
         }).join('') + '</div>' +
         IPC.fxHTML(p) +
-        (decided ? '' : '<p class="pc-meta">IPC PAY DECIDES EVERY PROOF — NO ADMIN TAP IS NEEDED OR POSSIBLE.</p>') +
+        (decided
+          ? ''
+          : '<div class="ipc-verdict-row">' +
+            '<button type="button" class="btn-w btn-sm" data-pay-approve="' + IPC.esc(p.paymentReference) + '">APPROVE — VERIFIED</button>' +
+            '<button type="button" class="btn-o btn-sm danger" data-pay-reject="' + IPC.esc(p.paymentReference) + '">REJECT</button>' +
+            '</div>') +
       '</div>' +
     '</div>';
   }
@@ -5593,7 +5642,7 @@ img.tc-true{filter:none !important}
         return '<button type="button" class="ipc-dash-card" data-dash-go="' + c[1] + '"><p class="dc-k">' + c[0] + '</p><p class="dc-n">OPEN</p><p class="dc-sub">' + c[2] + '</p></button>';
       }).join('') + '</div>' +
       ((o.paymentsUnderVerification || 0) > 0
-        ? '<div class="ipc-dash-alert"><span>' + o.paymentsUnderVerification + ' PAYMENT' + (o.paymentsUnderVerification === 1 ? '' : 'S') + ' UNDER VERIFICATION — ' + IPC.fmtP(o.underVerificationCentavos || 0) + ' WAITING ON THE MACHINE</span><button type="button" class="btn-o btn-sm" data-dash-go="payments">OPEN THE QUEUE</button></div>'
+        ? '<div class="ipc-dash-alert"><span>' + o.paymentsUnderVerification + ' PAYMENT' + (o.paymentsUnderVerification === 1 ? '' : 'S') + ' UNDER VERIFICATION — ' + IPC.fmtP(o.underVerificationCentavos || 0) + ' WAITING ON YOUR CALL</span><button type="button" class="btn-o btn-sm" data-dash-go="payments">OPEN THE QUEUE</button></div>'
         : '') +
       ((o.suspendedMembers || 0) > 0
         ? '<div class="ipc-dash-alert"><span>' + o.suspendedMembers + ' MEMBER ACCOUNT' + (o.suspendedMembers === 1 ? ' IS' : 'S ARE') + ' SUSPENDED RIGHT NOW</span><button type="button" class="btn-o btn-sm" data-dash-go="users">OPEN MEMBERS</button></div>'
@@ -5622,12 +5671,96 @@ img.tc-true{filter:none !important}
     var tab = document.querySelector('.adm-tab[data-pane="' + go.getAttribute('data-dash-go') + '"]');
     if (tab) tab.click();
   });
+  /* MANUAL PAYMENT VERIFICATION — the club decides by hand again.
+     Approve: one confirm, then the server flips the payment to PAID,
+     opens tracking and emails the member. Reject: an IPC modal with a
+     required reason (the member reads it word for word), then the
+     server fails the payment and counts the strike. Every card
+     re-renders from the database after a decision — nothing is guessed
+     client-side. */
+  IPC.manualVerify = function (paymentReference, decision) {
+    if (!paymentReference) return;
+    var run = function (reason) {
+      IPC.api('/api/admin/payments/review', {
+        method: 'POST',
+        body: { paymentReference: paymentReference, decision: decision, reason: reason || '' }
+      }).then(function (d) {
+        IPC.toast((d.message || 'DECISION LOGGED').toUpperCase());
+        loadAdminPayments();
+        var all = $('#admAll');
+        if (all && all.children.length) loadAdminAll();
+        var ov = $('#ipcAdminOverviewHost');
+        if (ov) { /* queue counts on the dashboard go stale after a verdict */
+          var dashTab = document.querySelector('.adm-tab[data-pane="dashboard"]');
+          if (dashTab && dashTab.classList.contains('cur')) dashTab.click();
+        }
+      }).catch(function (err) {
+        IPC.confirm({
+          title: 'DECISION DID NOT LAND',
+          body: (err.message || 'THE SERVER REFUSED THE DECISION — REFRESH AND CHECK THE CARD.').toUpperCase(),
+          confirmLabel: 'OK', kicker: 'IPC PAY — MANUAL VERIFICATION'
+        });
+      });
+    };
+    if (decision === 'approve') {
+      IPC.confirm({
+        title: 'VERIFY THIS PAYMENT?',
+        body: 'THIS FLIPS THE PAYMENT TO PAID, UNLOCKS THE ORDER, OPENS TRACKING AND EMAILS THE MEMBER. ONLY TAP THROUGH IF THE RECEIPT, AMOUNT AND REFERENCE ALL CHECK OUT.',
+        confirmLabel: 'APPROVE — VERIFIED', kicker: 'IPC PAY — MANUAL VERIFICATION'
+      }).then(function (yes) { if (yes) run(''); });
+    } else {
+      IPC.manualRejectReason(paymentReference, run);
+    }
+  };
+  /* rejection needs the admin's own words — the member sees them */
+  IPC.manualRejectReason = function (paymentReference, run) {
+    var prevFocus = document.activeElement;
+    var overlay = document.createElement('div');
+    overlay.className = 'ipc-cf-overlay';
+    overlay.innerHTML =
+      '<div class="ipc-cf-card" role="alertdialog" aria-modal="true" aria-label="REJECT THIS PAYMENT">' +
+      '<p class="ipc-cf-kicker">IPC PAY — MANUAL VERIFICATION</p>' +
+      '<h3 class="ipc-cf-title">REJECT THIS PAYMENT?</h3>' +
+      '<p class="ipc-cf-body">WRITE THE REASON THE MEMBER WILL READ — IT GOES ON THEIR SCREEN AND IN THE EMAIL WORD FOR WORD. TWO REJECTIONS COOL THE ACCOUNT DOWN.</p>' +
+      '<textarea class="ipc-cf-input" id="ipcRejectReason" maxlength="300" rows="3" placeholder="E.G. THE REFERENCE DOES NOT MATCH ANY GCASH TRANSACTION — RESUBMIT THE ORIGINAL RECEIPT"></textarea>' +
+      '<div class="ipc-cf-actions">' +
+      '<button type="button" class="ipc-cf-btn" data-cf="no">CANCEL</button>' +
+      '<button type="button" class="ipc-cf-btn danger" data-cf="yes">REJECT PAYMENT</button>' +
+      '</div></div>';
+    document.body.appendChild(overlay);
+    requestAnimationFrame(function () { overlay.classList.add('show'); });
+    var ta = overlay.querySelector('#ipcRejectReason');
+    if (ta) setTimeout(function () { ta.focus(); }, 120);
+    var done = function (yes) {
+      var reason = (ta && ta.value || '').trim();
+      if (yes && reason.length < 4) {
+        if (ta) { ta.style.borderColor = '#e0392b'; ta.focus(); }
+        return;
+      }
+      document.removeEventListener('keydown', onKey, true);
+      overlay.classList.remove('show');
+      setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 240);
+      if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) {}
+      if (yes) run(reason);
+    };
+    var onKey = function (ev) {
+      if (ev.key === 'Escape') { ev.stopPropagation(); done(false); }
+      else if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); done(true); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) { done(false); return; }
+      var b = ev.target.closest ? ev.target.closest('.ipc-cf-btn') : null;
+      if (b) done(b.getAttribute('data-cf') === 'yes');
+    });
+  };
+
   function loadAdminPayments() {
     var host = $('#admPayments');
     host.innerHTML = '<p class="adm-empty">LOADING THE QUEUE…</p>';
     IPC.api('/api/admin/payments').then(function (d) {
       var list = d.payments || [];
-      $('#admPayCount').textContent = list.length + ' PAYMENT' + (list.length === 1 ? '' : 'S') + ' IN THE QUEUE — THE MACHINE DECIDES EACH ONE';
+      $('#admPayCount').textContent = list.length + ' PAYMENT' + (list.length === 1 ? '' : 'S') + ' WAITING — THE CLUB VERIFIES EACH ONE BY HAND';
       if (list.length === 0) {
         host.innerHTML = '<p class="adm-empty">QUEUE IS CLEAN — NOTHING WAITING ON VERIFICATION</p>';
         return;
@@ -6200,6 +6333,10 @@ img.tc-true{filter:none !important}
     });
   }
   document.addEventListener('click', function (ev) {
+    var ap = ev.target.closest ? ev.target.closest('[data-pay-approve]') : null;
+    if (ap) { IPC.manualVerify(ap.getAttribute('data-pay-approve'), 'approve'); return; }
+    var rj = ev.target.closest ? ev.target.closest('[data-pay-reject]') : null;
+    if (rj) { IPC.manualVerify(rj.getAttribute('data-pay-reject'), 'reject'); return; }
     var thumb = ev.target.closest ? ev.target.closest('[data-proof]') : null;
     if (thumb) {
       $('#lightboxImg').src = thumb.getAttribute('src');
@@ -6847,7 +6984,7 @@ setTimeout(function () {
   if (admMain && adminTabs && usersPane && !$('#pane-vouchers')) {
     var intro = document.createElement('div');
     intro.className = 'adm-editorial';
-    intro.innerHTML = '<div><p class="kicker">THE BACK OFFICE / IPC</p><p class="ipc-voucher-k" style="margin:8px 0 0">OPERATIONS · ORDERS · MEMBERS · OFFERS</p></div><p class="adm-editorial-note">A CLEAR VIEW OF THE CLUB — REAL RECORDS ONLY. IPC PAY DECIDES EVERY PROOF ON ITS OWN.</p>';
+    intro.innerHTML = '<div><p class="kicker">THE BACK OFFICE / IPC</p><p class="ipc-voucher-k" style="margin:8px 0 0">OPERATIONS · ORDERS · MEMBERS · OFFERS</p></div><p class="adm-editorial-note">A CLEAR VIEW OF THE CLUB — REAL RECORDS ONLY. EVERY PAYMENT WAITS ON YOUR VERDICT.</p>';
     admMain.insertBefore(intro, $('#admStats'));
     var tab = document.createElement('button');
     tab.type = 'button';
@@ -7031,7 +7168,7 @@ setTimeout(function () {
 </script>
 
 <script id="ipc-tracking-member-upgrade">
-/* ORDER TRACKING + AUTO READER + EMERGENCY MEMBER REMOVAL — UI layer.
+/* ORDER TRACKING + MANUAL VERIFICATION + EMERGENCY MEMBER REMOVAL — UI layer.
    The server owns the truth; this block only renders and wires controls.
    Delegated handlers survive every dashboard re-render. */
 (function () {
@@ -8176,7 +8313,7 @@ setTimeout(function () {
       '<li>A refund applies ONLY when the piece is unworn, unwashed, tags on — or when the club shipped the wrong item / the item arrived damaged.</li>' +
       '<li>The member messages the club within 7 days of DELIVERED, with the order number and a photo.</li>' +
       '<li>Approved: set the tracking stage to CANCELLED with a note ("refund approved — ref PERA-XXXX"), so the order closes honestly on both sides.</li>' +
-      '<li>Return the peso amount to the member\u2019s Maya/GCash by the reference they paid from, then paste the transfer reference into the tracking note.</li>' +
+      '<li>Refund to the member\u2019s GCash by the reference they paid from, then paste the transfer reference into the tracking note.</li>' +
       '<li>Everything stays in the audit trail — who approved, when, and the money reference. Never mark an unpaid refund as paid.</li>' +
       '</ol></div>';
     /* the wall card pre-fills with the state the club last saved */
@@ -8589,6 +8726,8 @@ setTimeout(function () {
     '.ipc-cf-overlay{position:fixed;inset:0;background:rgba(8,8,8,.66);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;opacity:0;transition:opacity .2s ease}' +
     '.ipc-cf-overlay.show{opacity:1}' +
     '.ipc-cf-card{background:var(--bg-2);border:1px solid var(--line-2);max-width:470px;width:100%;padding:30px 28px 26px;box-shadow:0 24px 70px rgba(0,0,0,.5);transform:translateY(12px);transition:transform .22s var(--ease)}' +
+    '.ipc-cf-input{width:100%;margin:2px 0 4px;padding:12px 14px;background:var(--panel-2);color:var(--text);border:1px solid var(--line-2);font-family:var(--mono);font-size:12px;letter-spacing:.04em;resize:vertical;min-height:84px}' +
+    '.ipc-cf-input:focus{outline:none;border-color:var(--text)}' +
     '.ipc-cf-overlay.show .ipc-cf-card{transform:none}' +
     '.ipc-cf-kicker{font-family:var(--mono);font-size:9px;letter-spacing:.24em;color:var(--faint);text-transform:uppercase;display:flex;align-items:center;gap:10px}' +
     '.ipc-cf-kicker::before{content:"";width:22px;height:1px;background:var(--white);display:inline-block}' +

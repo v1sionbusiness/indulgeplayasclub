@@ -12,17 +12,15 @@
  *    (collections and documents, no SQL). Passwords hashed with scrypt,
  *    sessions are random 48-char tokens with a 30-day expiry.
  *
- * 3. IPC PAY — orders + payments in integer centavos. QR-only. A customer
+ * 3. IPC PAY — orders + payments in integer centavos. GCash. A customer
  *    submitting proof moves their payment to "under_verification" and the
- *    IPC PAY VERDICT ENGINE takes it from there: it reads the screenshot
- *    (OCR gates + forensic + pixel signals) and GIVES ITS OWN VERDICT —
- *    matching receipts verify themselves, edited/AI-made/reused/mismatched
- *    ones are rejected with the reason. There is NO admin approve/reject
- *    step and NO reader switch: a read the machine cannot finish is an
- *    honest automatic rejection with the resubmit path open — never an
- *    approval of anything unverified, never a human prompt.
- *    The Maya screenshot itself is REQUIRED — a reference alone cannot
- *    be verified, so the endpoint refuses it.
+ *    IPC PAY SIGNAL READER writes ADVISORY signals onto the record (OCR
+ *    reads + forensics). THE CLUB VERIFIES BY HAND: the admin approves or
+ *    rejects every payment on /api/admin/payments/review — approve opens
+ *    tracking, reject counts a strike (2 inside the window → cooldown) and
+ *    lands the admin's own reason on the member's screen and email.
+ *    The GCash screenshot itself is REQUIRED — a reference alone cannot
+ *    be checked by a human, so the endpoint refuses it.
  *
  * Environment variables:
  *   CONTACT RELAY (unchanged):
@@ -52,7 +50,8 @@
  *   GET  /api/payments/<reference> → (Bearer) owner or admin
  *   POST /api/payments/proof       → (Bearer) { reference, refNo, proofDataUrl }
  *   GET  /api/admin/overview       → (Bearer admin)
- *   GET  /api/admin/payments       → (Bearer admin) verification queue
+ *   GET  /api/admin/payments       → (Bearer admin) manual verification queue
+ *   POST /api/admin/payments/review→ (Bearer admin) { paymentReference, decision: approve|reject, reason }
  *   GET  /api/admin/orders         → (Bearer admin)
  *   GET  /api/admin/users          → (Bearer admin) ?q= search, ?status= filter
  *   GET  /api/admin/member         → (Bearer admin) ?email= full member record
@@ -421,7 +420,7 @@ const INDEX_FILE = path.join(__dirname, "index.html");
    pings /api/ipc-pay/health when its tab wakes up and reloads itself when
    this stamp changes — so no visitor can stay stuck on a stale build
    (e.g. an old login screen) after a deploy. Bump BOTH on every release. */
-const BUILD_STAMP = "ipc-v38-20261124-console-drawer-icons";
+const BUILD_STAMP = "ipc-v39-20261208-gcash-manual-verification";
 const HEALTH = { ok: true, service: "indulge playas club — contact api", build: BUILD_STAMP };
 
 /* ---- product share cards: /p/<id> unfurls with real product meta ---- */
@@ -975,7 +974,7 @@ function orderView(o, payment) {
     payment: payment ? {
       paymentReference: payment.paymentReference,
       status: payment.status,
-      method: payment.method || "qr",
+      method: payment.method || "gcash",
       refNo: payment.refNo || null,
       proofPresent: Boolean(payment.proofDataUrl),
       verifiedAt: payment.verifiedAt || null,
@@ -1000,19 +999,25 @@ function paymentView(p, order, includeProof) {
   };
   if (includeProof) {
     out.proofDataUrl = p.proofDataUrl || null;
-    /* the machine's full read — verdict, forensic signals and all — is
+    /* the machine's advisory read — signals, forensic panel and all — is
        admin-only. Customer views never receive it. */
     out.autoRead = p.autoRead || null;
     out.proofHash = p.proofHash || null;
+    out.rejectionReason = p.rejectionReason || null;
+    out.decisionSource = p.decisionSource || null;
+    out.proofSubmissions = p.proofSubmissions || 0;
   }
   else {
     out.proofPresent = Boolean(p.proofDataUrl);
-    /* the machine's verdict sentence on an auto-rejected proof — the
-       customer gets the reason (it is written for them), never the
-       forensic panel. */
+    /* legacy machine-rejected proofs — the customer gets the machine's
+       sentence (it is written for them), never the forensic panel. */
     if (p.status === "failed" && p.autoRead &&
         p.autoRead.verdict === "AUTO_REJECTED" && p.autoRead.reason) {
       out.machineNote = String(p.autoRead.reason).slice(0, 400);
+    }
+    /* manual verification — the admin's own words travel to the member */
+    if (p.status === "failed" && p.rejectionReason) {
+      out.rejectionReason = String(p.rejectionReason).slice(0, 400);
     }
   }
   if (order) {
@@ -1082,7 +1087,7 @@ function receiptView(o, pay) {
     payment: pay ? {
       paymentReference: pay.paymentReference,
       status: pay.status,
-      method: pay.method || "qr",
+      method: pay.method || "gcash",
       refNo: pay.refNo || null,
       proofPresent: Boolean(pay.proofDataUrl),
       verifiedAt: pay.verifiedAt || null,
@@ -1130,42 +1135,36 @@ async function ensureTracking(d, orderReference, source) {
   console.log("[ipc-pay] tracking opened for " + orderReference + " — " + number);
 }
 
-/** IPC PAY VERDICT ENGINE — reads the screenshot a member submits,
-    reads the screenshot itself, and GIVES ITS OWN VERDICT. Two ways,
-    always decided, never a human prompt:
+/** IPC PAY SIGNAL READER — MANUAL VERIFICATION EDITION.
+    The club verifies every payment BY HAND again. The machine no longer
+    decides anything — it reads the screenshot and writes ADVISORY signals
+    onto the payment record so the admin's decision is informed, never
+    automated:
 
-    LAYER 1 — WHAT IT SAYS (OCR gates):
-      (1) a Maya/PayMaya marker in the screenshot,
+    LAYER 1 — WHAT IT SAYS (OCR reads, informational):
+      (1) an e-wallet marker (GCash / Maya) in the screenshot,
       (2) the exact order amount as a money figure (labeled line first),
-      (3) the Maya transaction reference the member typed in — with
+      (3) the transaction reference the member typed in — with
           OCR-confusion folding (O/0, I/1, S/5, B/8, Z/2) so an honest
-          screenshot is not failed over a misread character,
+          screenshot is not misread,
       (4) the printed receipt date — a receipt older than the order
-          itself is a reused receipt, however clean the pixels look.
-      A blurry read gets a SECOND PASS on a cleaned copy of the image
-      (grayscale-stretched, 2x upscaled) before giving up.
+          itself looks like a reused receipt.
+      A blurry read gets a SECOND PASS on a cleaned copy of the image.
 
     LAYER 2 — IS IT HONEST (ipc-pay/forensics.js):
       proof fingerprint reuse across orders, photo-editor signatures,
       AI-generator and provenance-manifest signatures, error-level
-      splice analysis, and three pixel signals that survive stripped
-      metadata — flat-region purity (AI texture), JPEG-ghost
-      localization (pasted content in a PNG), copy-move detection.
+      splice analysis, and pixel signals that survive stripped
+      metadata — flat-region purity, JPEG-ghost localization,
+      copy-move detection.
 
-    THE VERDICT — the machine decides, two ways:
-      AUTO_VERIFIED  → every gate green AND the honesty scan clean.
-                       Payment goes PAID with no admin tap.
-      AUTO_REJECTED  → everything else, WITH the exact reasons: decisive
-                       bad evidence, a gate that failed, or a read the
-                       machine itself could not finish (OCR down, scan
-                       error). NOTHING IS EVER APPROVED WITHOUT A FULL
-                       READ — an unfinished read is an honest rejection
-                       with the resubmit path open, never a human prompt
-                       and never a fabricated confirmation.
-
-    The CAS guard means it can never override an admin decision that
-    lands meanwhile. The full read (autoRead) is persisted on every
-    proof so the club sees exactly what the machine saw. */
+    THE VERDICT — there is none. Every proof lands in the admin queue as
+    UNDER VERIFICATION and WAITS FOR A HUMAN. The admin sees the signals,
+    the screenshot, the reference and the order, then approves or rejects
+    by hand on /api/admin/payments/review. Rejections count toward the
+    2-strike cooldown exactly as they always have; approvals open tracking
+    and clear the count. The CAS guard on the review endpoint means an
+    admin can never override a decision that landed meanwhile. */
 let __ocrWorker = null;
 async function getOcrWorker() {
   if (__ocrWorker) return __ocrWorker;
@@ -1200,30 +1199,33 @@ const RECEIPT_DATE_GRACE_MS = 12 * 60 * 60 * 1000;
    screen. Each maps to a decisive failure or an honest unfinished read,
    and the same text lands in the rejection email and the payment page's
    verdict line. */
+/* The machine's flag sentences — ADVISORY ONLY under manual verification.
+   Each maps to a signal the read found; the flags land on the admin's
+   payment card as context for the human decision, never as a verdict. */
 const REJECT_COPY = {
-  ai_generated: "THIS IMAGE CARRIES AN AI-GENERATOR SIGNATURE — AI-MADE PAYMENT PROOFS ARE REJECTED ON SIGHT. SUBMIT THE ORIGINAL SCREENSHOT FROM YOUR MAYA APP.",
-  ai_texture: "THIS IMAGE'S TEXTURE READS AS SYNTHETIC — REAL APP SCREENSHOTS ARE BUILT ON PERFECTLY FLAT FIELDS. SUBMIT THE DIRECT SCREENSHOT FROM YOUR MAYA APP, NOT A GENERATED OR RE-SAVED IMAGE.",
-  editor_detected: "THIS IMAGE WAS SAVED THROUGH AN EDITING APP — SUBMIT THE RAW SCREENSHOT STRAIGHT FROM YOUR MAYA APP, UNCROPPED AND UNRETOUCHED.",
+  ai_generated: "THIS IMAGE CARRIES AN AI-GENERATOR SIGNATURE — AI-MADE PAYMENT PROOFS ARE REJECTED ON SIGHT. SUBMIT THE ORIGINAL SCREENSHOT FROM YOUR GCASH APP.",
+  ai_texture: "THIS IMAGE'S TEXTURE READS AS SYNTHETIC — REAL APP SCREENSHOTS ARE BUILT ON PERFECTLY FLAT FIELDS. SUBMIT THE DIRECT SCREENSHOT FROM YOUR GCASH APP, NOT A GENERATED OR RE-SAVED IMAGE.",
+  editor_detected: "THIS IMAGE WAS SAVED THROUGH AN EDITING APP — SUBMIT THE RAW SCREENSHOT STRAIGHT FROM YOUR GCASH APP, UNCROPPED AND UNRETOUCHED.",
   ela_splice: "THE TAMPER SCAN FOUND INCONSISTENT COMPRESSION AROUND A REGION OF THIS IMAGE — IT LOOKS LIKE CONTENT WAS PASTED IN. SUBMIT THE ORIGINAL SCREENSHOT.",
   proof_reused_paid: "THIS EXACT SCREENSHOT ALREADY PAID FOR ANOTHER ORDER — ONE RECEIPT COVERS ONE ORDER ONLY.",
   proof_reused_pending: "THIS EXACT SCREENSHOT IS ALREADY ATTACHED TO ANOTHER OPEN ORDER.",
-  receipt_stale: "THIS RECEIPT SHOWS A DATE FROM BEFORE THIS ORDER EXISTED — IT IS NOT THE RECEIPT FOR THIS PAYMENT. SUBMIT THE MAYA RECEIPT CREATED BY THIS CHECKOUT.",
-  not_maya: "THIS SCREENSHOT DOESN'T READ AS A MAYA RECEIPT — SUBMIT THE RECEIPT FROM YOUR MAYA APP FOR THIS PAYMENT.",
-  ref_missing: "THE MAYA TRANSACTION REFERENCE YOU SUBMITTED DOESN'T APPEAR IN THIS SCREENSHOT — CHECK THE REFERENCE AND RESUBMIT.",
+  receipt_stale: "THIS RECEIPT SHOWS A DATE FROM BEFORE THIS ORDER EXISTED — IT IS NOT THE RECEIPT FOR THIS PAYMENT. SUBMIT THE GCASH RECEIPT CREATED BY THIS CHECKOUT.",
+  not_maya: "THIS SCREENSHOT DOESN'T READ AS A GCASH RECEIPT — SUBMIT THE RECEIPT FROM YOUR GCASH APP FOR THIS PAYMENT.",
+  ref_missing: "THE TRANSACTION REFERENCE YOU SUBMITTED DOESN'T APPEAR IN THIS SCREENSHOT — CHECK THE REFERENCE AND RESUBMIT.",
   amount_missing: "THE ORDER TOTAL DOESN'T APPEAR IN THIS SCREENSHOT — SEND THE EXACT ORDER AMOUNT AND RESUBMIT THE RECEIPT.",
-  unreadable: "THIS SCREENSHOT IS TOO BLURRY OR CROPPED TO READ — SUBMIT THE FULL, UNEDITED SCREENSHOT FROM YOUR MAYA APP.",
-  reader_down: "IPC PAY COULD NOT COMPLETE ITS READ OF THIS SCREENSHOT — NOTHING IS EVER APPROVED WITHOUT A FULL READ. WAIT A MOMENT, THEN RESUBMIT THE ORIGINAL, UNEDITED MAYA SCREENSHOT.",
-  scan_failed: "IPC PAY COULD NOT RUN ITS FULL TAMPER SCAN ON THIS IMAGE — SUBMIT THE ORIGINAL SCREENSHOT DIRECTLY FROM YOUR MAYA APP AND TRY AGAIN.",
+  unreadable: "THIS SCREENSHOT IS TOO BLURRY OR CROPPED TO READ — SUBMIT THE FULL, UNEDITED SCREENSHOT FROM YOUR GCASH APP.",
+  reader_down: "IPC PAY COULD NOT COMPLETE ITS READ OF THIS SCREENSHOT — WAIT A MOMENT, THEN RESUBMIT THE ORIGINAL, UNEDITED GCASH SCREENSHOT.",
+  scan_failed: "IPC PAY COULD NOT RUN ITS FULL TAMPER SCAN ON THIS IMAGE — SUBMIT THE ORIGINAL SCREENSHOT DIRECTLY FROM YOUR GCASH APP AND TRY AGAIN.",
 };
 
 /** OCR + gates + forensics. Never throws: { pass:false, reason } on any problem. */
-async function readMayaProof(payment, d) {
+async function readProofSignals(payment, d) {
   const summary = {
     pass: false, decided: false, mayaOk: false, refOk: false, amountOk: false, nameOk: false,
     cleanOk: true, ocrChars: 0, ocrPasses: 0, prepPass: false, machineReadable: false,
     refFuzzy: false, amountReadCentavos: null, amountSource: null,
     dateStale: false, receiptDate: null,
-    verdict: "AUTO_REJECTED", signals: [], forensics: null, reason: "", rejectReasons: [],
+    verdict: "ADVISORY", signals: [], forensics: null, reason: "", machineFlags: [],
   };
   try {
     const m = String(payment.proofDataUrl || "").match(/^data:image\/(?:jpeg|jpg|png);base64,([A-Za-z0-9+\/=\s]+)$/);
@@ -1273,8 +1275,8 @@ async function readMayaProof(payment, d) {
     const evaluate = (text) => {
       const norm = String(text || "").toUpperCase().replace(/\s+/g, " ");
       const ev = { ocrChars: norm.length, mayaOk: false, refOk: false, amountOk: false, nameOk: false, refFuzzy: false, amountReadCentavos: null, amountSource: null, dateStale: false, receiptDate: null };
-      /* gate 1 — it has to be a Maya screenshot at all */
-      ev.mayaOk = /MAYA|PAYMAYA/.test(norm);
+      /* gate 1 — an e-wallet marker (GCash / Maya) is expected */
+      ev.mayaOk = /GCASH|MAYA|PAYMAYA/.test(norm);
       /* gate 2 — the submitted reference must appear in the screenshot
          (exact first, then under OCR confusions, then inside long digit runs) */
       const ref = forensics.refMatchesOCR(payment.refNo, norm);
@@ -1298,7 +1300,7 @@ async function readMayaProof(payment, d) {
         }
       }
       /* extra signal for the admins — the account holder name on the QR */
-      ev.nameOk = /CLAUDIO|ANCEL JAMES/.test(norm);
+      ev.nameOk = /CHIA/.test(norm);
       /* gate 4 — the printed receipt date. A receipt older than the
          order is a reused receipt; an ambiguous numeric date only fails
          when EVERY possible parse is too old, so d/m vs m/d never
@@ -1351,45 +1353,39 @@ async function readMayaProof(payment, d) {
       summary.reason = "ocr unavailable: " + (err && err.message);
     }
 
-    /* THE VERDICT — the machine decides on its own read. */
+    /* ADVISORY ONLY — the machine reports what it saw; a human decides.
+       Every flag below is context for the admin's card, never a verdict.
+       Nothing here changes a payment's status or sends a rejection. */
     const gatesGreen = Boolean(summary.mayaOk && summary.refOk && summary.amountOk);
     const readable = summary.ocrChars >= OCR_READABLE_MIN;
     summary.machineReadable = readable;
-    const rejects = [];
+    const flags = [];
     for (const s of summary.signals) {
       if (forensics.SEVERITY[s.severity] >= forensics.SEVERITY.medium && REJECT_COPY[s.code]) {
-        rejects.push(REJECT_COPY[s.code]);
+        flags.push(REJECT_COPY[s.code]);
       }
     }
     if (readable) {
-      if (!summary.mayaOk) rejects.push(REJECT_COPY.not_maya);
-      if (!summary.refOk) rejects.push(REJECT_COPY.ref_missing);
-      if (!summary.amountOk) rejects.push(REJECT_COPY.amount_missing);
-    } else if (!rejects.length && summary.ocrPasses > 0 && !gatesGreen) {
-      /* the read found too little text to trust a negative — every gate
-         it could not check might just be text the OCR missed. A proof
-         that carries every gate green on its face is judged by those
-         gates, never by its character count. */
-      rejects.push(REJECT_COPY.unreadable);
+      if (!summary.mayaOk) flags.push(REJECT_COPY.not_maya);
+      if (!summary.refOk) flags.push(REJECT_COPY.ref_missing);
+      if (!summary.amountOk) flags.push(REJECT_COPY.amount_missing);
+    } else if (!flags.length && summary.ocrPasses > 0 && !gatesGreen) {
+      /* the read found too little text to trust a negative — every check
+         it could not run might just be text the OCR missed. */
+      flags.push(REJECT_COPY.unreadable);
     }
-    if (summary.dateStale) rejects.push(REJECT_COPY.receipt_stale);
-    if (!rejects.length && (summary.ocrPasses === 0 || scanFailed)) {
-      /* the machine itself could not finish — an honest automatic
-         rejection with the reason spelled out and the resubmit path
-         open. NEVER an approval of an unread proof, NEVER a human
-         prompt. */
-      rejects.push(scanFailed ? REJECT_COPY.scan_failed : REJECT_COPY.reader_down);
+    if (summary.dateStale) flags.push(REJECT_COPY.receipt_stale);
+    if (!flags.length && (summary.ocrPasses === 0 || scanFailed)) {
+      /* the machine itself could not finish — the admin sees that and
+         decides with their own eyes. */
+      flags.push(scanFailed ? REJECT_COPY.scan_failed : REJECT_COPY.reader_down);
     }
-    summary.rejectReasons = rejects;
-    summary.pass = gatesGreen && summary.cleanOk && !rejects.length && !scanFailed && summary.ocrPasses > 0;
-    if (rejects.length || !summary.pass) {
-      summary.verdict = "AUTO_REJECTED";
-      summary.decided = true;
-      summary.reason = rejects.join(" ") || "reader could not complete its read";
-    } else {
-      summary.verdict = "AUTO_VERIFIED";
-      summary.decided = true;
-    }
+    summary.machineFlags = flags;
+    /* pass is INFORMATIONAL: gates green AND no tamper flags. It never
+       approves anything — the admin still taps the verdict by hand. */
+    summary.pass = gatesGreen && summary.cleanOk && !flags.length && !scanFailed && summary.ocrPasses > 0;
+    summary.decided = false;
+    summary.verdict = "ADVISORY";
     return summary;
   } catch (err) {
     summary.reason = "reader error: " + (err && err.message);
@@ -1420,98 +1416,33 @@ async function registerRejection(d, userId, at) {
   }
 }
 
-async function autoVerifyPayment(d, pay) {
+async function advisoryReadPayment(d, pay) {
   try {
-    /* fresh read — the payment may already have been decided by an admin */
+    /* fresh read — the payment may already be decided by an admin meanwhile */
     const fresh = await d.collection("payments").findOne({ _id: pay._id });
     if (!fresh || !fresh.proofDataUrl || !fresh.refNo) return false;
+    if (fresh.status !== "under_verification") return false;
 
-    /* READ the screenshot — the full read is persisted on EVERY proof,
-       so the club's dashboard always shows exactly what the machine
-       saw and why it decided. */
-    const read = await readMayaProof(fresh, d);
-    console.log("[ipc-pay] AUTO READER read " + fresh.paymentReference +
-      " — pass=" + read.pass + " maya=" + read.mayaOk + " ref=" + read.refOk +
+    /* READ the screenshot — signals only. Nothing here approves, rejects,
+       emails a verdict, or counts a strike: the record lands in the admin
+       queue and a HUMAN makes the call on /api/admin/payments/review. */
+    const read = await readProofSignals(fresh, d);
+    console.log("[ipc-pay] ADVISORY READ " + fresh.paymentReference +
+      " — gatesGreen=" + read.pass + " ewallet=" + read.mayaOk + " ref=" + read.refOk +
       (read.refFuzzy ? "(fuzzy)" : "") + " amount=" + read.amountOk +
       (read.dateStale ? " DATE=STALE" : "") +
       " clean=" + read.cleanOk + " passes=" + read.ocrPasses +
-      " verdict=" + read.verdict +
+      " flags=" + (read.machineFlags ? read.machineFlags.length : 0) +
       (read.forensics && read.forensics.reuse && read.forensics.reuse !== "none"
         ? " REUSE=" + read.forensics.reuse : "") +
-      (read.forensics && read.forensics.editor ? " EDITOR=" + read.forensics.editor : "") +
-      (read.reason ? " (" + read.reason + ")" : ""));
+      (read.forensics && read.forensics.editor ? " EDITOR=" + read.forensics.editor : ""));
     await d.collection("payments").updateOne(
-      { _id: fresh._id },
+      { _id: fresh._id, status: "under_verification" },
       { $set: { autoRead: { ...read, at: new Date() } } }
     ).catch(() => {});
-
-    if (fresh.status !== "under_verification") return false;
-
-    if (read.verdict !== "AUTO_VERIFIED") {
-      /* the machine's verdict: decisive bad evidence or an honest
-         unfinished read — fail it here, spell the reason out to the
-         customer, count it like any other rejection. No admin tap, no
-         exception: nothing unverified is ever approved. */
-      const now = new Date();
-      const reason = read.verdict === "AUTO_REJECTED"
-        ? (read.reason || "The proof could not be verified against your order.")
-        : "IPC Pay could not complete its read — nothing is approved without a full read. Resubmit the original screenshot.";
-      const decision = await d.collection("payments").updateOne(
-        { _id: fresh._id, status: "under_verification" },
-        { $set: {
-          status: "failed",
-          updatedAt: now,
-          verifiedAt: now,
-          reviewedBy: "IPC PAY AUTO READER",
-          decisionSource: "auto_reject_maya_reader",
-        } }
-      );
-      if (decision.modifiedCount !== 1) return false;
-      await d.collection("orders").updateOne(
-        { reference: fresh.orderReference },
-        { $set: { status: "failed", updatedAt: now } }
-      );
-      await registerRejection(d, fresh.userId, now);
-      const orderForEmail = await d.collection("orders").findOne({ reference: fresh.orderReference });
-      await sendPaymentEmail({ ...fresh, status: "failed" }, orderForEmail, "FAILED",
-        "IPC Pay read your payment screenshot and rejected it automatically. " +
-        reason +
-        " Your unpaid items are back in your bag — resubmit the original, unedited Maya receipt.");
-      console.log("[ipc-pay] AUTO READER rejected " + fresh.paymentReference +
-        " — " + String(reason || "").slice(0, 160));
-      return true;
-    }
-
-    /* compare-and-set — never overrides a decision that landed meanwhile */
-    const now = new Date();
-    const decision = await d.collection("payments").updateOne(
-      { _id: fresh._id, status: "under_verification" },
-      { $set: {
-        status: "paid",
-        updatedAt: now,
-        verifiedAt: now,
-        reviewedBy: "IPC PAY AUTO READER",
-        decisionSource: "auto_verify_maya_reader",
-      } }
-    );
-    if (decision.modifiedCount !== 1) return false;
-    await d.collection("orders").updateOne(
-      { reference: fresh.orderReference },
-      { $set: { status: "paid", updatedAt: now } }
-    );
-    await d.collection("users").updateOne(
-      { _id: fresh.userId },
-      { $set: { paymentRejections: [] }, $unset: { paymentCooldownUntil: "" } }
-    );
-    await ensureTracking(d, fresh.orderReference, "IPC TEAM");
-    await creditReferralIfAny(d, fresh.orderReference);
-    const orderForEmail = await d.collection("orders").findOne({ reference: fresh.orderReference });
-    await sendPaymentEmail({ ...fresh, status: "paid" }, orderForEmail, "PAID",
-      "IPC Pay read your payment screenshot — the Maya amount and transaction reference matched your order. Your order is confirmed and order tracking is now live in your account.");
-    console.log("[ipc-pay] AUTO READER verified " + fresh.paymentReference + " — tracking opened.");
     return true;
   } catch (err) {
-    console.error("[ipc-pay] auto reader failed (falls back to manual review):", err && err.message);
+    console.error("[ipc-pay] advisory read failed (admin still decides by hand):", err && err.message);
     return false;
   }
 }
@@ -2378,7 +2309,7 @@ async function route(req, res) {
               paymentReference: x.paymentReference,
               orderReference: x.orderReference,
               status: x.status,
-              method: x.method || "qr",
+              method: x.method || "gcash",
               amountCentavos: x.amountCentavos,
               refNo: x.refNo || null,
               proofPresent: !!x.proofDataUrl,
@@ -2469,6 +2400,7 @@ async function route(req, res) {
   }
 
   /* --- tracking / settings / emergency member removal + restore / maya webhook --- */
+  if (p === "/api/admin/payments/review") return handleAdminPaymentReview(req, res);
   if (p === "/api/admin/tracking") return handleAdminTracking(req, res);
   if (p === "/api/admin/members/remove") return handleMemberRemove(req, res);
   if (p === "/api/admin/members/restore") return handleMemberRestore(req, res);
@@ -3565,7 +3497,7 @@ async function handleCreateOrder(req, res) {
       ...(guestToken ? { guestToken } : {}),
       amountCentavos: totalCentavos,
       currency: "PHP",
-      status: "pending",      method: "qr",
+      status: "pending",      method: "gcash",
       refNo: null,
       proofDataUrl: null,
       createdAt: now,
@@ -3639,7 +3571,7 @@ async function handleProof(req, res) {
      itself; a claim without it cannot be verified by anyone */
   if (!proofDataUrl) {
     return fail(res, 422, "proof_required",
-      "THE MAYA SCREENSHOT IS REQUIRED — IPC PAY VERIFIES THE RECEIPT IMAGE ITSELF, NOT JUST THE REFERENCE NUMBER. UPLOAD THE ORIGINAL SCREENSHOT TOGETHER WITH YOUR REFERENCE.");
+      "THE GCASH SCREENSHOT IS REQUIRED — THE CLUB VERIFIES THE RECEIPT IMAGE ITSELF, NOT JUST THE REFERENCE NUMBER. UPLOAD THE ORIGINAL SCREENSHOT TOGETHER WITH YOUR REFERENCE.");
   }
 
   /* proof image — validate hard */
@@ -3683,7 +3615,7 @@ async function handleProof(req, res) {
       return fail(res, 422, "already_paid", "THIS PAYMENT IS ALREADY VERIFIED AND PAID.");
     }
 
-    /* A Maya transaction reference can only ever pay for ONE order — but
+    /* A GCash transaction reference can only ever pay for ONE order — but
        only claims that are still in play or already accepted lock the ref.
        A REJECTED claim (status failed) never bought anything, so the same
        reference — full number or last-4 — can be resubmitted on a new or
@@ -3697,8 +3629,8 @@ async function handleProof(req, res) {
     if (duplicateRef) {
       return fail(res, 409, "duplicate_reference",
         duplicateRef.status === "paid"
-          ? "THAT MAYA TRANSACTION REFERENCE ALREADY PAID FOR ANOTHER ORDER — ONE PAYMENT COVERS ONE ORDER ONLY."
-          : "THAT MAYA TRANSACTION REFERENCE IS CURRENTLY ATTACHED TO ANOTHER ORDER WAITING FOR VERIFICATION.");
+          ? "THAT GCASH REFERENCE ALREADY PAID FOR ANOTHER ORDER — ONE PAYMENT COVERS ONE ORDER ONLY."
+          : "THAT GCASH REFERENCE IS CURRENTLY ATTACHED TO ANOTHER ORDER WAITING FOR VERIFICATION.");
     }
 
     const now = new Date();
@@ -3736,25 +3668,25 @@ async function handleProof(req, res) {
       { $set: { status: "under_verification", updatedAt: now } }
     );
 
-    /* IPC PAY VERDICT ENGINE — runs in the background (OCR takes seconds):
-       the response stays instant and the payment page's live poll picks up
-       the verdict. The machine approves matching receipts and rejects
-       edited, AI-made, reused or mismatched ones on its own. */
+    /* IPC PAY SIGNAL READER — runs in the background (OCR takes seconds):
+       the response stays instant and the admin's queue fills itself with
+       advisory signals (reuse, editor, AI signatures, OCR reads). The
+       payment stays UNDER VERIFICATION — a HUMAN makes the call. */
     if (decoded) {
       const proofDataUrl = "data:" + proofMime + ";base64," + decoded.toString("base64");
       setImmediate(() => {
-        autoVerifyPayment(d, { ...pay, proofDataUrl })
-          .catch((e) => console.error("[ipc-pay] auto reader crashed (kept for manual review):", e && e.message));
+        advisoryReadPayment(d, { ...pay, proofDataUrl })
+          .catch((e) => console.error("[ipc-pay] advisory read crashed (admin decides without it):", e && e.message));
       });
     }
 
     const orderForEmail = await d.collection("orders").findOne({ reference: pay.orderReference });
     await sendPaymentEmail(pay, orderForEmail, "UNDER VERIFICATION",
-      "We received your Maya transaction reference and screenshot. IPC Pay gives its own verdict — matching receipts confirm automatically, edited or AI-made ones are rejected with the reason. Nothing waits for a human prompt.");
+      "We received your GCash reference and screenshot. The IPC team verifies every payment by hand — you will get an email the moment your payment is accepted or rejected. Nothing is confirmed by machine.");
     return send(res, 200, {
       ok: true,
       status: "under_verification",
-      message: "PROOF RECEIVED — IPC PAY IS READING IT NOW. THE VERDICT LANDS ON THIS PAGE AUTOMATICALLY.",
+      message: "PROOF RECEIVED — THE IPC TEAM VERIFIES EVERY PAYMENT BY HAND. THIS PAGE UPDATES ITSELF THE MOMENT YOUR PAYMENT IS DECIDED.",
     });
   } catch (err) {
     return mongoError(res, err, "proof upload failed");
@@ -3764,6 +3696,123 @@ async function handleProof(req, res) {
 /* --------------------------------------------------------------- */
 
 /* --------------------------------------------------------------- */
+
+/* --------------------------------------------------------------- */
+/* MANUAL PAYMENT VERIFICATION — the club decides every payment by   */
+/* hand again. Approve opens tracking and clears the strike count;   */
+/* reject counts a strike (2 inside the window → cooldown) and lands */
+/* the admin's own reason on the member's screen and email. CAS-     */
+/* guarded: a decision that landed meanwhile is never overridden.    */
+/* --------------------------------------------------------------- */
+async function handleAdminPaymentReview(req, res) {
+  const found = await userFromReq(req).catch(() => null);
+  if (!found) return fail(res, 401, "unauthorized", "LOG IN TO CONTINUE.");
+  if (found.user.role !== "admin") return fail(res, 403, "forbidden", "ADMIN ONLY.");
+  const body = await readBody(req, res, 20000);
+  if (body === null) return;
+  if (body === undefined) return fail(res, 400, "bad_request", "MALFORMED REQUEST BODY.");
+  const paymentReference = String(body.paymentReference ?? "").trim().toUpperCase();
+  const decision = String(body.decision ?? "").trim().toLowerCase();
+  const reason = String(body.reason ?? "").replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 300);
+  if (!paymentReference) return fail(res, 422, "invalid", "MISSING PAYMENT REFERENCE.");
+  if (!["approve", "reject"].includes(decision)) {
+    return fail(res, 422, "invalid", "DECISION MUST BE APPROVE OR REJECT.");
+  }
+  if (decision === "reject" && reason.length < 4) {
+    return fail(res, 422, "reason_required",
+      "A REJECTION NEEDS A REASON — THE MEMBER SEES IT WORD FOR WORD.");
+  }
+  try {
+    const { connect } = require("./ipc-pay/mongo");
+    const d = await connect();
+    const pay = await d.collection("payments").findOne({ paymentReference });
+    if (!pay) return fail(res, 404, "not_found", "NO PAYMENT FOUND FOR THAT REFERENCE.");
+    if (pay.status !== "under_verification" && pay.status !== "pending") {
+      return fail(res, 409, "already_decided",
+        "THIS PAYMENT WAS ALREADY DECIDED" +
+        (pay.reviewedBy ? " BY " + String(pay.reviewedBy).toUpperCase() : "") +
+        " — NOTHING IS OVERRIDDEN.");
+    }
+    const now = new Date();
+    const reviewer = found.user.email || found.user.name || "IPC ADMIN";
+
+    if (decision === "approve") {
+      const upd = await d.collection("payments").updateOne(
+        { _id: pay._id, status: { $in: ["under_verification", "pending"] } },
+        { $set: {
+          status: "paid",
+          updatedAt: now,
+          verifiedAt: now,
+          reviewedBy: reviewer,
+          decisionSource: "admin_manual",
+        } }
+      );
+      if (upd.modifiedCount !== 1) {
+        return fail(res, 409, "payment_locked", "THIS PAYMENT WAS DECIDED MEANWHILE — REFRESH AND CHECK IT.");
+      }
+      await d.collection("orders").updateOne(
+        { reference: pay.orderReference },
+        { $set: { status: "paid", updatedAt: now } }
+      );
+      if (pay.userId) {
+        await d.collection("users").updateOne(
+          { _id: pay.userId },
+          { $set: { paymentRejections: [] }, $unset: { paymentCooldownUntil: "" } }
+        ).catch(() => {});
+      }
+      await ensureTracking(d, pay.orderReference, "IPC TEAM");
+      await creditReferralIfAny(d, pay.orderReference);
+      const orderForEmail = await d.collection("orders").findOne({ reference: pay.orderReference });
+      await sendPaymentEmail({ ...pay, status: "paid" }, orderForEmail, "PAID",
+        "The IPC team verified your payment by hand — your order is confirmed and order tracking is now live in your account.");
+      await logActivity(d, reviewer, "payment_verified", "payment", pay.paymentReference,
+        pay.orderReference,
+        "MANUAL VERIFICATION — APPROVED PHP " + ((pay.amountCentavos || 0) / 100).toFixed(2));
+      console.log("[ipc-pay] MANUAL VERIFY " + pay.paymentReference + " by " + reviewer);
+      return send(res, 200, {
+        ok: true,
+        status: "paid",
+        message: "PAYMENT VERIFIED — ORDER UNLOCKED AND TRACKING IS LIVE.",
+      });
+    }
+
+    /* reject */
+    const upd = await d.collection("payments").updateOne(
+      { _id: pay._id, status: { $in: ["under_verification", "pending"] } },
+      { $set: {
+        status: "failed",
+        updatedAt: now,
+        verifiedAt: now,
+        reviewedBy: reviewer,
+        decisionSource: "admin_manual",
+        rejectionReason: reason,
+      } }
+    );
+    if (upd.modifiedCount !== 1) {
+      return fail(res, 409, "payment_locked", "THIS PAYMENT WAS DECIDED MEANWHILE — REFRESH AND CHECK IT.");
+    }
+    await d.collection("orders").updateOne(
+      { reference: pay.orderReference },
+      { $set: { status: "failed", updatedAt: now } }
+    );
+    if (pay.userId) await registerRejection(d, pay.userId, now);
+    const orderForEmail = await d.collection("orders").findOne({ reference: pay.orderReference });
+    await sendPaymentEmail({ ...pay, status: "failed" }, orderForEmail, "FAILED",
+      "The IPC team could not verify this payment. " + reason +
+      " Your unpaid items are back in your bag — resubmit the original, unedited GCash receipt with the correct reference.");
+    await logActivity(d, reviewer, "payment_rejected", "payment", pay.paymentReference,
+      pay.orderReference, "MANUAL VERIFICATION — REJECTED: " + reason);
+    console.log("[ipc-pay] MANUAL REJECT " + pay.paymentReference + " by " + reviewer +
+      " — " + reason.slice(0, 120));
+    return send(res, 200, {
+      ok: true,
+      status: "failed",
+      message: "PAYMENT REJECTED — THE MEMBER WAS EMAILED WITH THE REASON.",
+    });
+  } catch (err) {
+    return mongoError(res, err, "payment review failed");
+  }
+}
 
 /* --------------------------------------------------------------- */
 /* ADMIN TRACKING — move a paid order through fulfillment.           */
