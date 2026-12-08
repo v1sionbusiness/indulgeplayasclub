@@ -2802,6 +2802,7 @@ img.tc-true{filter:none !important}
             <option value="total_asc">SMALLEST TOTAL</option>
           </select>
           <button type="button" class="btn-o btn-sm" id="ipcOrdClear" style="display:none">CLEAR</button>
+          <button type="button" class="btn-o btn-sm ipc-ob-newbtn" id="ipcOrdNew" aria-haspopup="dialog">+ NEW ORDER — BY PHONE</button>
         </div>
         <div id="admOrders"></div>
       </div>
@@ -2946,7 +2947,8 @@ img.tc-true{filter:none !important}
       <a href="#/terms" data-route="terms">TERMS &amp; CONDITIONS</a>
       <a href="#/privacy" data-route="privacy">PRIVACY POLICY</a>
       <p>MADE IN THE PHILIPPINES — EST. 2023</p>
-      <p>MADE BY VIZTECH STUDIOS</p>
+      <p id="ipcSiteVer">IPC WEBSITE</p>
+      <a href="https://viztechstudios.online" target="_blank" rel="noopener noreferrer">MADE BY VIZTECH STUDIOS &nearr;</a>
       <a href="#/" data-anchor="#top">BACK TO TOP &uarr;</a>
     </div>
   </div>
@@ -3237,7 +3239,20 @@ img.tc-true{filter:none !important}
      differs from this one, the app refreshes itself so every visitor is
      always on the build the club shipped. Bump BOTH stamps together —
      this one and BUILD_STAMP in server.js. ---- */
-  var IPC_BUILD = 'ipc-v39-20261208-gcash-manual-verification';
+  var IPC_BUILD = 'ipc-v40-20261208-admin-phone-orders';
+  /* the footer carries the live site version — one source of truth: this
+     build stamp fills #ipcSiteVer the moment the DOM is ready */
+  (function () {
+    var fillVer = function () {
+      var el = document.getElementById('ipcSiteVer');
+      if (!el) return;
+      var parts = String(IPC_BUILD).split('-');
+      el.textContent = 'IPC WEBSITE ' + String(parts[1] || '').toUpperCase() +
+        ' — BUILD ' + String(parts[2] || '');
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fillVer);
+    else fillVer();
+  })();
   IPC.BUILD = IPC_BUILD;
   var __ipcReloadGuard = 0;
   function __ipcBuildCheck() {
@@ -5891,6 +5906,7 @@ img.tc-true{filter:none !important}
             '<p class="adm-line"><span>VERIFIED AT</span><span>' + (o.payment && o.payment.verifiedAt ? fmtDate(o.payment.verifiedAt) : '—') + '</span></p>' +
             '</div></div>';
           return '<tr class="adm-order-row" data-exp="' + i + '"><td><b>' + IPC.esc(o.reference) +
+            (o.channel === 'phone' ? '<br /><small class="adm-vtag">PHONE ORDER — BY ' + IPC.esc((o.createdByEmail || 'ADMIN').toUpperCase()) + '</small>' : '') +
             '</b><br /><small>VIEW BREAKDOWN ▾</small></td>' +
             '<td>' + IPC.esc(o.email) + '<br />' + IPC.esc(o.customerName) + '<br /><small>' + IPC.esc(o.phone || 'NO PHONE') + '</small></td>' +
             '<td class="adm-delivery">' + delivery + '</td>' +
@@ -5925,6 +5941,349 @@ img.tc-true{filter:none !important}
       loadAdminOrders();
     });
     document.__ipcTrackFilter = true;
+  }
+
+  /* ---------- PHONE ORDERS — the club takes an order FOR a member
+     right from the console: older members, first-time buyers, anyone
+     the website loses. The builder mirrors the checkout's rules (live
+     catalog, PSGC province → city cascade, live shipping estimate) and
+     hands the order to POST /api/admin/orders — the server prices,
+     gates and records everything; this screen is just the keyboard. ----------
+  */
+  IPC.__obLines = [];
+  IPC.obState = { member: null, products: [], payMode: 'site' };
+  IPC.openOrderBuilder = function () {
+    if (document.querySelector('.ipc-ob-overlay')) return;
+    var prevFocus = document.activeElement;
+    var ov = document.createElement('div');
+    ov.className = 'ipc-cf-overlay ipc-ob-overlay';
+    ov.innerHTML =
+      '<div class="ipc-ob-card" role="dialog" aria-modal="true" aria-label="NEW ORDER FOR A MEMBER">' +
+      '<button type="button" class="ipc-ob-x" data-ob-close aria-label="CLOSE">&times;</button>' +
+      '<p class="ipc-cf-kicker">INDULGE PLAYAS CLUB — ADMIN</p>' +
+      '<h3 class="ipc-cf-title">NEW ORDER — TAKE IT BY PHONE</h3>' +
+      '<p class="ipc-ob-sub">FOR THE MEMBERS WHO\'D RATHER TALK — PICK THE MEMBER, THE PIECES AND THE DELIVERY. THE SERVER PRICES EVERYTHING FROM THE LIVE CATALOG AND GATES IT THE SAME AS CHECKOUT.</p>' +
+      '<p class="ipc-ob-k">01 — THE MEMBER</p>' +
+      '<div class="ipc-ob-row"><input id="obMemberQ" class="ipc-ob-in" type="text" placeholder="EMAIL, NAME OR PLAYA ID" maxlength="80" autocomplete="off" /><button type="button" class="btn-o btn-sm" id="obFind">FIND</button></div>' +
+      '<div id="obMemberPick" class="ipc-ob-pick"></div>' +
+      '<div id="obMemberCard" class="ipc-ob-mcard" style="display:none"></div>' +
+      '<p class="ipc-ob-k">02 — THE PIECES</p>' +
+      '<div class="ipc-ob-grid ipc-ob-grid4">' +
+      '<select id="obProduct" class="ipc-ob-in"><option value="">SELECT A PIECE</option></select>' +
+      '<select id="obSize" class="ipc-ob-in"><option value="">PICK A PIECE FIRST</option></select>' +
+      '<select id="obColor" class="ipc-ob-in"><option value="">PICK A PIECE FIRST</option></select>' +
+      '<input id="obQty" class="ipc-ob-in" type="number" min="1" max="99" value="1" inputmode="numeric" aria-label="QUANTITY" />' +
+      '</div>' +
+      '<button type="button" class="btn-o btn-sm ipc-ob-addbtn" id="obAdd">ADD PIECE</button>' +
+      '<div id="obLines" class="ipc-ob-lines"></div>' +
+      '<p class="ipc-ob-k">03 — THE DELIVERY</p>' +
+      '<div class="ipc-ob-grid ipc-ob-grid2">' +
+      '<input id="obName" class="ipc-ob-in" type="text" placeholder="FULL NAME" maxlength="120" />' +
+      '<input id="obPhone" class="ipc-ob-in" type="tel" placeholder="MOBILE — 09XXXXXXXXX" maxlength="20" />' +
+      '<input id="obStreet" class="ipc-ob-in" type="text" placeholder="STREET / HOUSE NO." maxlength="240" />' +
+      '<input id="obBarangay" class="ipc-ob-in" type="text" list="obBgyList" placeholder="BARANGAY (OPTIONAL)" maxlength="120" /><datalist id="obBgyList"></datalist>' +
+      '<select id="obProvince" class="ipc-ob-in"><option value="">SELECT PROVINCE</option></select>' +
+      '<select id="obCity" class="ipc-ob-in" disabled><option value="">PICK A PROVINCE FIRST</option></select>' +
+      '<input id="obPostal" class="ipc-ob-in" type="text" placeholder="POSTAL CODE (OPTIONAL)" maxlength="12" inputmode="numeric" />' +
+      '</div>' +
+      '<textarea id="obNotes" class="ipc-ob-in" rows="2" placeholder="NOTES (OPTIONAL)" maxlength="400"></textarea>' +
+      '<p class="ipc-ob-k">04 — THE PAYMENT</p>' +
+      '<label class="ipc-ob-radio"><input type="radio" name="obPay" value="site" checked /><span><b>MEMBER PAYS ON IPC PAY</b> — the order waits for their GCash screenshot in the manual queue, same as a checkout order</span></label>' +
+      '<label class="ipc-ob-radio"><input type="radio" name="obPay" value="collected" /><span><b>CLUB COLLECTED IT</b> — GCash with its real reference, or cash in person — the order is PAID now, tracking opens</span></label>' +
+      '<div id="obCollectBox" style="display:none">' +
+      '<select id="obMethod" class="ipc-ob-in"><option value="gcash">GCASH — WITH REFERENCE</option><option value="cash">CASH — IN PERSON</option></select>' +
+      '<input id="obRefNo" class="ipc-ob-in" type="text" placeholder="GCASH REFERENCE # (REQUIRED FOR GCASH)" maxlength="40" autocomplete="off" />' +
+      '</div>' +
+      '<input id="obVoucher" class="ipc-ob-in" type="text" placeholder="VOUCHER CODE (OPTIONAL — CLAIMED ON THE MEMBER\'S ACCOUNT)" maxlength="40" autocomplete="off" style="margin-top:8px" />' +
+      '<div class="ipc-ob-totals">' +
+      '<p><span>SUBTOTAL</span><b id="obSubtotal">' + IPC.fmtP(0) + '</b></p>' +
+      '<p><span>SHIPPING</span><b id="obShip">—</b></p>' +
+      '<p class="ipc-ob-grand"><span>TOTAL — THE SERVER BILLS THE ORDER</span><b id="obTotal">' + IPC.fmtP(0) + '</b></p>' +
+      '</div>' +
+      '<p class="form-msg" id="obMsg" role="status" aria-live="polite"></p>' +
+      '<div class="ipc-cf-actions">' +
+      '<button type="button" class="ipc-cf-btn" data-ob-close>CANCEL</button>' +
+      '<button type="button" class="ipc-cf-btn primary" id="obSubmit">CREATE ORDER</button>' +
+      '</div>' +
+      '</div>';
+    document.body.appendChild(ov);
+    requestAnimationFrame(function () { ov.classList.add('show'); });
+
+    var closeOb = function () {
+      document.removeEventListener('keydown', onKey, true);
+      ov.classList.remove('show');
+      setTimeout(function () { if (ov.parentNode) ov.parentNode.removeChild(ov); }, 240);
+      if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) {}
+    };
+    var onKey = function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); closeOb(); } };
+    document.addEventListener('keydown', onKey, true);
+
+    var msg = function () { return $('#obMsg'); };
+    var sayErr = function (t) { var m = msg(); if (m) { m.textContent = String(t || '').toUpperCase(); m.className = 'form-msg show err'; } };
+    var sayOk = function (t) { var m = msg(); if (m) { m.textContent = String(t || '').toUpperCase(); m.className = 'form-msg show ok'; } };
+    var sayBusy = function (t) { var m = msg(); if (m) { m.textContent = String(t || '').toUpperCase(); m.className = 'form-msg show'; } };
+
+    /* ---- pieces: live catalog, same availability rules as the shop ---- */
+    var paintVariants = function () {
+      var sel = $('#obProduct'), sizeSel = $('#obSize'), colorSel = $('#obColor');
+      if (!sel) return;
+      var p = null;
+      for (var i = 0; i < IPC.obState.products.length; i++) if (IPC.obState.products[i].id === sel.value) { p = IPC.obState.products[i]; break; }
+      if (sizeSel) sizeSel.innerHTML = p
+        ? '<option value="">SIZE</option>' + (p.sizes || []).map(function (s) { return '<option value="' + IPC.esc(s) + '">' + IPC.esc(s) + '</option>'; }).join('')
+        : '<option value="">PICK A PIECE FIRST</option>';
+      if (colorSel) colorSel.innerHTML = p
+        ? '<option value="">COLORWAY</option>' + (p.colors || []).map(function (cc) { return '<option value="' + IPC.esc(cc) + '">' + IPC.esc(cc) + '</option>'; }).join('')
+        : '<option value="">PICK A PIECE FIRST</option>';
+    };
+    IPC.refreshCatalog().catch(function () { /* the baked shelf still fills the picker */ }).then(function () {
+      var sel = $('#obProduct');
+      if (!sel) return;
+      IPC.obState.products = (IPC.PRODUCTS || []).filter(function (p) {
+        return p && p.id && p.name && !p.archived && p.shopVisible !== false && !p.hidden;
+      });
+      sel.innerHTML = '<option value="">SELECT A PIECE</option>' + IPC.obState.products.map(function (p) {
+        return '<option value="' + IPC.esc(p.id) + '">' + IPC.esc(p.name) + ' — ' + IPC.fmtP(p.priceC) + '</option>';
+      }).join('');
+      paintVariants();
+    });
+    $('#obProduct').addEventListener('change', paintVariants);
+
+    IPC.obPaintLines = function () {
+      var host = $('#obLines');
+      if (!host) return;
+      host.innerHTML = IPC.__obLines.length
+        ? IPC.__obLines.map(function (l, i) {
+          return '<p class="ipc-ob-line"><span>' + IPC.esc(l.name) + ' · ' + IPC.esc(l.size) + ' · ' + IPC.esc(l.color) + ' × ' + l.qty +
+            '</span><span>' + IPC.fmtP(l.priceC * l.qty) +
+            ' <button type="button" class="ipc-ob-rm" data-ob-line="' + i + '" aria-label="REMOVE LINE">&times;</button></span></p>';
+        }).join('')
+        : '<p class="ipc-ob-nolines">NO PIECES YET — ADD THE FIRST ONE ABOVE</p>';
+    };
+    IPC.obPaintTotals = function () {
+      var sub = IPC.__obLines.reduce(function (s, l) { return s + l.priceC * l.qty; }, 0);
+      var city = ($('#obCity') && $('#obCity').value) || '';
+      var prov = ($('#obProvince') && $('#obProvince').value) || '';
+      var ready = Boolean(city && prov);
+      var fee = 0, zone = null;
+      if (ready) { var sh = IPC.shippingFor(city, prov); fee = sh.fee; zone = sh.zone; }
+      if ($('#obSubtotal')) $('#obSubtotal').textContent = IPC.fmtP(sub);
+      if ($('#obShip')) $('#obShip').textContent = ready ? IPC.fmtP(fee) + (zone ? ' — ' + zone : '') : '—';
+      if ($('#obTotal')) $('#obTotal').textContent = IPC.fmtP(sub + fee);
+    };
+    IPC.obPaintLines();
+
+    var addPiece = function () {
+      var sel = $('#obProduct');
+      var p = null;
+      for (var i = 0; i < IPC.obState.products.length; i++) if (IPC.obState.products[i].id === sel.value) { p = IPC.obState.products[i]; break; }
+      if (!p) { sayErr('PICK A PIECE FIRST.'); return; }
+      var size = $('#obSize').value || '';
+      var color = $('#obColor').value || '';
+      if (!size || (p.sizes || []).indexOf(size) < 0) { sayErr('PICK A SIZE FOR ' + p.name + '.'); return; }
+      if (!color || (p.colors || []).indexOf(color) < 0) { sayErr('PICK A COLORWAY FOR ' + p.name + '.'); return; }
+      var qty = Math.max(1, Math.min(99, Math.floor(Number($('#obQty').value) || 1)));
+      var merged = false;
+      for (var j = 0; j < IPC.__obLines.length; j++) {
+        var l = IPC.__obLines[j];
+        if (l.productId === p.id && l.size === size && l.color === color) {
+          l.qty = Math.min(99, l.qty + qty); merged = true; break;
+        }
+      }
+      if (!merged) IPC.__obLines.push({ productId: p.id, name: p.name, size: size, color: color, qty: qty, priceC: p.priceC });
+      sayOk('PIECE ADDED — ' + p.name);
+      IPC.obPaintLines(); IPC.obPaintTotals();
+    };
+    $('#obAdd').addEventListener('click', addPiece);
+    $('#obQty').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addPiece(); } });
+
+    /* ---- member: server-side search over the real roster ---- */
+    var selectMember = function (u) {
+      IPC.obState.member = u;
+      var card = $('#obMemberCard');
+      if (card) {
+        card.style.display = 'block';
+        card.innerHTML = '<b>' + IPC.esc(u.name || u.email) + '</b> — ' + IPC.esc(u.email) +
+          ' · ' + IPC.esc(u.memberId || 'PENDING ID') + ' · ' + IPC.esc(u.tier || 'ROOKIE') + ' TIER' +
+          (u.status === 'suspended' ? ' · <span class="adm-vtag">SUSPENDED</span>' : '');
+      }
+      var nameEl = $('#obName'), phoneEl = $('#obPhone');
+      if (nameEl && !nameEl.value && u.name) nameEl.value = u.name;
+      if (phoneEl && !phoneEl.value && u.phone) phoneEl.value = u.phone;
+    };
+    var findMember = function () {
+      var q = ($('#obMemberQ').value || '').trim();
+      var pick = $('#obMemberPick'), card = $('#obMemberCard');
+      if (!q) { sayErr("TYPE THE MEMBER'S EMAIL, NAME OR PLAYA ID."); return; }
+      pick.innerHTML = '<p class="ipc-ob-nolines">SEARCHING THE ROSTER…</p>';
+      card.style.display = 'none';
+      IPC.obState.member = null;
+      IPC.api('/api/admin/users?q=' + encodeURIComponent(q) + '&pageSize=8').then(function (d) {
+        var us = (d.users || []).filter(function (u) { return u.status !== 'removed'; });
+        if (!us.length) {
+          pick.innerHTML = '<p class="ipc-ob-nolines">NO MEMBER MATCHED — CHECK THE SPELLING OR COPY THE EXACT EMAIL FROM THE MEMBERS TAB</p>';
+          return;
+        }
+        pick.innerHTML = us.map(function (u, i) {
+          return '<label class="ipc-ob-pickrow"><input type="radio" name="obMember" value="' + IPC.esc(u.email) + '"' + (i === 0 ? ' checked' : '') + ' />' +
+            '<span><b>' + IPC.esc(u.name || u.email) + '</b> — ' + IPC.esc(u.email) +
+            '<br /><small>' + IPC.esc(u.memberId || 'PENDING ID') + ' · ' + IPC.esc(u.tier || 'ROOKIE') + (u.status === 'suspended' ? ' · SUSPENDED' : '') + (u.phone ? ' · ' + IPC.esc(u.phone) : '') + '</small></span></label>';
+        }).join('');
+        selectMember(us[0]);
+        Array.prototype.forEach.call(pick.querySelectorAll('input[name="obMember"]'), function (r) {
+          r.addEventListener('change', function () {
+            for (var i = 0; i < us.length; i++) if (us[i].email === r.value) { selectMember(us[i]); break; }
+          });
+        });
+      }).catch(function (err) {
+        pick.innerHTML = '';
+        sayErr(err.message || 'SEARCH FAILED — TRY AGAIN.');
+      });
+    };
+    $('#obFind').addEventListener('click', findMember);
+    $('#obMemberQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); findMember(); } });
+
+    /* ---- delivery: PSGC province → city cascade, barangay suggestions,
+           live shipping estimate — same data checkout uses ---- */
+    var fillBgyList = function (cityName) {
+      var dl = $('#obBgyList');
+      if (!dl) return;
+      var names = (cityName && IPC.GEO) ? String(IPC.GEO.barangays[cityName] || '').split('|').filter(Boolean) : [];
+      dl.innerHTML = names.map(function (n) { return '<option value="' + IPC.esc(n) + '"></option>'; }).join('');
+    };
+    IPC.loadGeo().then(function (g) {
+      var provEl = $('#obProvince'), cityEl = $('#obCity');
+      if (!provEl || !cityEl) return;
+      if (g && g.provinces) {
+        var prov = IPC.geoSwap('obProvince', true);
+        IPC.geoFill(prov, Object.keys(g.provinces).sort(), 'SELECT PROVINCE');
+        var city = IPC.geoSwap('obCity', true);
+        city.disabled = true;
+        prov.addEventListener('change', function () {
+          IPC.geoFill(city, g.provinces[prov.value] || [], 'SELECT CITY / MUNICIPALITY');
+          city.disabled = !prov.value;
+          fillBgyList('');
+          IPC.obPaintTotals();
+        });
+        city.addEventListener('change', function () { fillBgyList(city.value); IPC.obPaintTotals(); });
+      } else {
+        /* the geo file never landed — typed inputs keep the phone order
+           moving, exactly like the checkout fallback */
+        var p2 = IPC.geoSwap('obProvince', false, { max: 80, ph: 'PROVINCE' });
+        var c2 = IPC.geoSwap('obCity', false, { max: 80, ph: 'CITY / MUNICIPALITY' });
+        if (p2) p2.addEventListener('input', IPC.obPaintTotals);
+        if (c2) c2.addEventListener('input', IPC.obPaintTotals);
+      }
+    });
+    ['obPostal', 'obNotes'].forEach(function (id) {
+      var el = $('#' + id);
+      if (el) el.addEventListener('input', function () { /* free text — nothing to repaint */ });
+    });
+
+    /* ---- payment mode ---- */
+    Array.prototype.forEach.call(ov.querySelectorAll('input[name="obPay"]'), function (r) {
+      r.addEventListener('change', function () {
+        IPC.obState.payMode = r.value;
+        $('#obCollectBox').style.display = r.value === 'collected' ? 'block' : 'none';
+      });
+    });
+    var methodSel = $('#obMethod');
+    if (methodSel) methodSel.addEventListener('change', function () {
+      $('#obRefNo').style.display = methodSel.value === 'gcash' ? 'block' : 'none';
+    });
+
+    /* ---- submit ---- */
+    var submitOrder = function () {
+      var m = IPC.obState.member;
+      if (!m) { sayErr('FIND AND PICK THE MEMBER FIRST.'); return; }
+      if (m.status === 'suspended') { sayErr('THAT MEMBER IS SUSPENDED — UNSUSPEND THEM FIRST.'); return; }
+      if (!IPC.__obLines.length) { sayErr('ADD AT LEAST ONE PIECE.'); return; }
+      var name = ($('#obName').value || '').trim();
+      var phoneV = ($('#obPhone').value || '').trim();
+      var street = ($('#obStreet').value || '').trim();
+      var city = ($('#obCity').value || '').trim();
+      var prov = ($('#obProvince').value || '').trim();
+      if (!name || !phoneV || !street || !city || !prov) { sayErr('COMPLETE NAME, MOBILE, STREET, CITY AND PROVINCE.'); return; }
+      if (!IPC.phMobile(phoneV)) { sayErr("THE MOBILE NUMBER DOESN'T LOOK RIGHT — USE 09 FOLLOWED BY 10 DIGITS."); return; }
+      var mode = IPC.obState.payMode;
+      var refNoV = ($('#obRefNo') && $('#obRefNo').value || '').trim();
+      if (mode === 'collected' && $('#obMethod').value === 'gcash' &&
+          !/^[A-Za-z0-9][A-Za-z0-9\-_]{3,39}$/.test(refNoV)) {
+        sayErr('THE GCASH REFERENCE IS REQUIRED WHEN THE CLUB COLLECTED VIA GCASH — OR SWITCH TO CASH.');
+        return;
+      }
+      var body = {
+        customerEmail: m.email,
+        items: IPC.__obLines.map(function (l) {
+          return { productId: l.productId, size: l.size, color: l.color, qty: l.qty };
+        }),
+        customer: {
+          name: name,
+          phone: phoneV,
+          addressLine: street,
+          barangay: ($('#obBarangay') && $('#obBarangay').value || '').trim(),
+          city: city,
+          province: prov,
+          postalCode: ($('#obPostal').value || '').trim(),
+          notes: ($('#obNotes') && $('#obNotes').value || '').trim(),
+        },
+        payment: mode,
+        method: mode === 'collected' ? $('#obMethod').value : 'gcash',
+      };
+      if (mode === 'collected' && refNoV) body.refNo = refNoV;
+      var voucherV = ($('#obVoucher') && $('#obVoucher').value || '').trim();
+      if (voucherV) body.voucherCode = voucherV;
+      var btn = $('#obSubmit');
+      btn.disabled = true; btn.textContent = 'PLACING…';
+      sayBusy('PLACING THE ORDER…');
+      IPC.api('/api/admin/orders', { method: 'POST', body: body }).then(function (d) {
+        var card = ov.querySelector('.ipc-ob-card');
+        var siteMode = d.status !== 'paid';
+        card.innerHTML =
+          '<button type="button" class="ipc-ob-x" data-ob-close aria-label="CLOSE">&times;</button>' +
+          '<p class="ipc-cf-kicker">INDULGE PLAYAS CLUB — ADMIN</p>' +
+          '<h3 class="ipc-cf-title">' + (siteMode ? 'ORDER PLACED — AWAITING PAYMENT' : 'ORDER PLACED — PAID') + '</h3>' +
+          '<div class="ipc-ob-done">' +
+          '<p class="ipc-ob-donerow"><span>ORDER #</span><b>' + IPC.esc(d.reference) + '</b><button type="button" class="btn-o btn-sm" data-ob-copy="' + IPC.esc(d.reference) + '">COPY</button></p>' +
+          '<p class="ipc-ob-donerow"><span>PAYMENT #</span><b>' + IPC.esc(d.paymentReference) + '</b><button type="button" class="btn-o btn-sm" data-ob-copy="' + IPC.esc(d.paymentReference) + '">COPY</button></p>' +
+          '<p class="ipc-ob-donerow"><span>TOTAL</span><b>' + IPC.fmtP(d.amountCentavos) + (d.shippingZone ? ' — ' + IPC.esc(d.shippingZone) : '') + '</b></p>' +
+          '</div>' +
+          (siteMode
+            ? '<p class="ipc-ob-sub">' + IPC.esc(String(m.name || m.email).toUpperCase()) + ' PAYS ON IPC PAY (GCASH) — THE ORDER IS ALREADY IN THEIR ACCOUNT AND THE MANUAL QUEUE WAITS FOR THEIR SCREENSHOT. SHARE THE ORDER # ON THE CALL.</p>'
+            : '<p class="ipc-ob-sub">PAYMENT COLLECTED — THE ORDER IS PAID, TRACKING IS LIVE AND THE MEMBER WAS EMAILED. IT SITS IN THE ORDERS TAB FOR FULFILLMENT.</p>') +
+          '<div class="ipc-cf-actions"><button type="button" class="ipc-cf-btn primary" data-ob-done>DONE — BACK TO ORDERS</button></div>';
+        IPC.toast('PHONE ORDER ' + d.reference + ' PLACED');
+      }).catch(function (err) {
+        btn.disabled = false; btn.textContent = 'CREATE ORDER';
+        sayErr(err.message || 'COULD NOT PLACE THE ORDER — TRY AGAIN.');
+      });
+    };
+    $('#obSubmit').addEventListener('click', submitOrder);
+
+    /* ---- one delegated click handler for the whole card ---- */
+    ov.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (t === ov) { closeOb(); return; }
+      var el = null;
+      if ((el = t.closest ? t.closest('[data-ob-close]') : null)) { closeOb(); return; }
+      if ((el = t.closest ? t.closest('[data-ob-done]') : null)) { closeOb(); IPC.__ordPage = 1; loadAdminOrders(); return; }
+      if ((el = t.closest ? t.closest('[data-ob-copy]') : null)) { IPC.copyText(el.getAttribute('data-ob-copy'), 'REFERENCE'); return; }
+      if ((el = t.closest ? t.closest('[data-ob-line]') : null)) {
+        var idx = Number(el.getAttribute('data-ob-line'));
+        if (IPC.__obLines[idx]) { IPC.__obLines.splice(idx, 1); IPC.obPaintLines(); IPC.obPaintTotals(); }
+      }
+    });
+  };
+  /* the NEW ORDER button rides the delegated hub so it works no matter
+     how many times the orders pane re-renders */
+  if (!document.__ipcOrdNewWired) {
+    document.addEventListener('click', function (ev) {
+      var nb = ev.target.closest ? ev.target.closest('#ipcOrdNew') : null;
+      if (!nb) return;
+      ev.preventDefault();
+      IPC.openOrderBuilder();
+    });
+    document.__ipcOrdNewWired = true;
   }
   function wireRoleForm() {
     var email = $('#ipcRoleEmail'), grant = $('#ipcRoleGrant'), revoke = $('#ipcRoleRevoke'), msg = $('#ipcRoleMsg');
@@ -8748,7 +9107,50 @@ setTimeout(function () {
     '#v-admin .ana-cell .fk{font-family:var(--mono);font-size:8.5px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase}' +
     '#v-admin .ana-cell .fv{font-family:var(--mono);font-size:22px;color:var(--text);margin-top:6px}' +
     '#v-admin .ana-cell .fc{font-family:var(--mono);font-size:8.5px;letter-spacing:.12em;color:var(--muted);margin-top:4px}' +
-    '@media(max-width:760px){#v-admin .ana-grid{grid-template-columns:repeat(2,1fr)}}';
+    '@media(max-width:760px){#v-admin .ana-grid{grid-template-columns:repeat(2,1fr)}}' +
+    /* PHONE ORDERS — the builder card + its phone-first rules */
+    '.ipc-ob-newbtn{background:var(--white);color:var(--black);border-color:var(--white)}' +
+    '.ipc-ob-newbtn:hover{background:transparent;color:var(--white)}' +
+    '.ipc-ob-card{position:relative;background:var(--bg-2);border:1px solid var(--line-2);width:min(640px,94vw);max-height:min(88vh,860px);overflow-y:auto;padding:30px 28px 26px;box-shadow:0 24px 70px rgba(0,0,0,.5);transform:translateY(12px);transition:transform .22s var(--ease)}' +
+    '.ipc-cf-overlay.show .ipc-ob-card{transform:none}' +
+    '.ipc-ob-x{position:absolute;top:14px;right:14px;width:34px;height:34px;background:transparent;border:1px solid var(--line-2);color:var(--muted);font-size:16px;cursor:pointer;line-height:1}' +
+    '.ipc-ob-x:hover{color:var(--text);border-color:var(--text)}' +
+    '.ipc-ob-sub{font-size:12.5px;line-height:1.75;color:var(--muted);margin:12px 0 6px}' +
+    '.ipc-ob-k{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase;margin:20px 0 8px;display:flex;align-items:center;gap:10px}' +
+    '.ipc-ob-k::after{content:"";flex:1;height:1px;background:var(--line-2)}' +
+    '.ipc-ob-row{display:flex;gap:8px}' +
+    '.ipc-ob-row .ipc-ob-in{flex:1}' +
+    '.ipc-ob-in{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--line-2);color:var(--text);font-family:var(--mono);font-size:12px;letter-spacing:.08em;padding:12px 13px;outline:none;transition:border-color .2s;min-height:0;resize:none}' +
+    '.ipc-ob-in:focus{border-color:var(--white)}' +
+    'select.ipc-ob-in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}' +
+    '.ipc-ob-grid{display:grid;gap:8px;margin-bottom:8px}' +
+    '.ipc-ob-grid4{grid-template-columns:2fr 1fr 1fr .7fr}' +
+    '.ipc-ob-grid2{grid-template-columns:1fr 1fr}' +
+    '.ipc-ob-addbtn{width:100%;margin-top:2px}' +
+    '.ipc-ob-lines{margin-top:10px}' +
+    '.ipc-ob-line{display:flex;justify-content:space-between;gap:10px;align-items:center;font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;color:var(--text);border-bottom:1px dashed var(--line-2);padding:8px 0}' +
+    '.ipc-ob-rm{background:transparent;border:1px solid var(--line-2);color:var(--muted);width:24px;height:24px;cursor:pointer;font-size:13px;line-height:1;margin-left:6px}' +
+    '.ipc-ob-rm:hover{color:#ff8a80;border-color:#ff8a80}' +
+    '.ipc-ob-nolines{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;color:var(--faint);padding:6px 0}' +
+    '.ipc-ob-pick{margin-top:8px}' +
+    '.ipc-ob-pickrow{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line-2);padding:10px 12px;margin-bottom:6px;cursor:pointer;font-size:12px;color:var(--muted)}' +
+    '.ipc-ob-pickrow input{margin-top:3px;accent-color:var(--white)}' +
+    '.ipc-ob-pickrow b{color:var(--text)}' +
+    '.ipc-ob-pickrow small{font-family:var(--mono);letter-spacing:.06em;color:var(--faint)}' +
+    '.ipc-ob-mcard{margin-top:8px;border:1px solid var(--line-2);border-left:3px solid var(--white);padding:10px 12px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--text)}' +
+    '.ipc-ob-radio{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line-2);padding:11px 12px;margin-bottom:8px;cursor:pointer;font-size:12px;line-height:1.6;color:var(--muted)}' +
+    '.ipc-ob-radio input{margin-top:3px;accent-color:var(--white)}' +
+    '.ipc-ob-radio b{color:var(--text)}' +
+    '.ipc-ob-totals{margin-top:16px;border:1px solid var(--line-2);padding:14px}' +
+    '.ipc-ob-totals p{display:flex;justify-content:space-between;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--muted);padding:3px 0}' +
+    '.ipc-ob-totals b{color:var(--text)}' +
+    '.ipc-ob-totals .ipc-ob-grand{border-top:1px solid var(--line-2);margin-top:8px;padding-top:10px;font-size:12.5px}' +
+    '.ipc-ob-grand span{color:var(--text)}' +
+    '.ipc-ob-done{margin:14px 0}' +
+    '.ipc-ob-donerow{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px dashed var(--line-2);padding:10px 0;font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;color:var(--muted);flex-wrap:wrap}' +
+    '.ipc-ob-donerow b{color:var(--text);word-break:break-all}' +
+    /* phone: the builder becomes a full-height sheet with a pinned action bar */
+    '@media(max-width:600px){.ipc-ob-overlay{padding:0}.ipc-ob-card{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;border-radius:0;padding:18px 14px 96px}.ipc-ob-grid4{grid-template-columns:1fr 1fr}.ipc-ob-grid2{grid-template-columns:1fr}.ipc-ob-card .ipc-cf-actions{position:fixed;left:0;right:0;bottom:0;margin:0;background:var(--bg-2);border-top:1px solid var(--line-2);padding:12px 14px calc(12px + env(safe-area-inset-bottom));z-index:2}}';
   document.head.appendChild(css);
 
   /* ---------- inject the three new panes ---------- */

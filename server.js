@@ -420,7 +420,7 @@ const INDEX_FILE = path.join(__dirname, "index.html");
    pings /api/ipc-pay/health when its tab wakes up and reloads itself when
    this stamp changes — so no visitor can stay stuck on a stale build
    (e.g. an old login screen) after a deploy. Bump BOTH on every release. */
-const BUILD_STAMP = "ipc-v39-20261208-gcash-manual-verification";
+const BUILD_STAMP = "ipc-v40-20261208-admin-phone-orders";
 const HEALTH = { ok: true, service: "indulge playas club — contact api", build: BUILD_STAMP };
 
 /* ---- product share cards: /p/<id> unfurls with real product meta ---- */
@@ -969,6 +969,10 @@ function orderView(o, payment) {
     shippingCentavos: o.shippingCentavos,
     totalCentavos: o.totalCentavos,
     status: o.status,
+    /* phone orders — taken by the club for a member; online orders carry
+       no badge (channel defaults to online for every older record) */
+    channel: o.channel || "online",
+    createdByEmail: o.createdByEmail || null,
     tracking: o.tracking || null,
     createdAt: o.createdAt,
     payment: payment ? {
@@ -2402,6 +2406,10 @@ async function route(req, res) {
   /* --- tracking / settings / emergency member removal + restore / maya webhook --- */
   if (p === "/api/admin/payments/review") return handleAdminPaymentReview(req, res);
   if (p === "/api/admin/tracking") return handleAdminTracking(req, res);
+  /* phone orders — the club creates an order FOR a member (older members,
+     first-time buyers, anyone the website loses). Admin-only, same rules
+     as checkout, paid through IPC Pay or collected in person. */
+  if (p === "/api/admin/orders") return handleAdminOrderCreate(req, res);
   if (p === "/api/admin/members/remove") return handleMemberRemove(req, res);
   if (p === "/api/admin/members/restore") return handleMemberRestore(req, res);
   if (p === "/api/admin/members/suspend") return handleMemberSuspend(req, res);
@@ -3811,6 +3819,410 @@ async function handleAdminPaymentReview(req, res) {
     });
   } catch (err) {
     return mongoError(res, err, "payment review failed");
+  }
+}
+
+/* --------------------------------------------------------------- */
+/* ADMIN PHONE ORDERS — the club takes an order FOR a member over    */
+/* the phone: older members, first-time buyers, anyone the website   */
+/* loses. Same rules as checkout with one admin holding the wheel —  */
+/* the live catalog prices it, stock and visibility still gate it,   */
+/* the address prices the shipping, tier gates still apply to the    */
+/* member, and the order lands on the member's own account with      */
+/* their payment trail and emails. Two ways to settle:               */
+/*   site      — member pays on IPC Pay (GCash); the manual queue    */
+/*               takes it from there (default, identical to a        */
+/*               checkout order)                                     */
+/*   collected — the club received the money in person (GCash with   */
+/*               its real reference, or cash); the order is PAID at  */
+/*               creation, tracking opens, the member is emailed     */
+/* --------------------------------------------------------------- */
+
+async function handleAdminOrderCreate(req, res) {
+  const found = await userFromReq(req).catch(() => null);
+  if (!found) return fail(res, 401, "unauthorized", "LOG IN TO CONTINUE.");
+  if (found.user.role !== "admin") return fail(res, 403, "forbidden", "ADMIN ONLY.");
+  const body = await readBody(req, res, 20000);
+  if (body === null) return;
+  if (body === undefined) return fail(res, 400, "bad_request", "MALFORMED REQUEST BODY.");
+
+  const reviewer = found.user.email || found.user.name || "IPC ADMIN";
+  const customerEmail = String(body.customerEmail ?? "").trim().toLowerCase().slice(0, 120);
+  if (!customerEmail) return fail(res, 422, "invalid", "PICK THE MEMBER THIS ORDER BELONGS TO.");
+  const mode = String(body.payment ?? "site").trim().toLowerCase();
+  if (!["site", "collected"].includes(mode)) {
+    return fail(res, 422, "invalid", "PAYMENT MUST BE SITE (MEMBER PAYS ON IPC PAY) OR COLLECTED.");
+  }
+  const collectMethod = String(body.method ?? "gcash").trim().toLowerCase();
+  if (mode === "collected" && !["gcash", "cash"].includes(collectMethod)) {
+    return fail(res, 422, "invalid", "A COLLECTED PAYMENT IS GCASH OR CASH.");
+  }
+  const refNoInput = mode === "collected" && collectMethod === "gcash"
+    ? String(body.refNo ?? "").trim().slice(0, 40) : "";
+  if (mode === "collected" && collectMethod === "gcash" &&
+      !/^[A-Za-z0-9][A-Za-z0-9\-_]{3,39}$/.test(refNoInput)) {
+    return fail(res, 422, "invalid",
+      "ENTER THE GCASH REFERENCE FROM THE PAYMENT THE CLUB RECEIVED (AT LEAST 4 CHARACTERS) — OR CHOOSE CASH.");
+  }
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length === 0) {
+    return fail(res, 422, "empty_bag", "ADD AT LEAST ONE PIECE TO THE ORDER.");
+  }
+  if (rawItems.length > 30) {
+    return fail(res, 422, "invalid", "TOO MANY LINES IN ONE ORDER — SPLIT IT UP.");
+  }
+
+  try {
+    const { connect } = require("./ipc-pay/mongo");
+    const d = await connect();
+
+    /* the member must be real and in good standing — a phone order is
+       still the member's order, on their account, with their history */
+    const member = await d.collection("users").findOne({ email: customerEmail });
+    if (!member) {
+      return fail(res, 404, "member_not_found",
+        "NO MEMBER WITH THAT EMAIL — FIND THEM IN THE MEMBERS TAB AND COPY THE EXACT EMAIL.");
+    }
+    if (member.status === "removed" || member.removedAt) {
+      return fail(res, 403, "member_removed", "THAT MEMBER WAS REMOVED FROM THE CLUB — RESTORE THEM FIRST.");
+    }
+    if (member.status === "suspended") {
+      return fail(res, 403, "member_suspended", "THAT MEMBER IS SUSPENDED — UNSUSPEND THEM BEFORE TAKING THEIR ORDER.");
+    }
+
+    /* items — the checkout's own rules, priced from the live catalog
+       (baked shelf with club edits merged, plus club-added pieces) */
+    const lines = [];
+    let dbMetaMap = null;
+    for (const raw of rawItems) {
+      let product = PRODUCTS.find((x) => x.id === String(raw.productId ?? ""));
+      if (product) {
+        try {
+          if (!dbMetaMap) dbMetaMap = await productMetaMap(d);
+          const m = dbMetaMap[product.id];
+          if (m && m.archived === true) {
+            return fail(res, 422, "unavailable", (m.name || product.name).toUpperCase() + " IS NO LONGER CARRIED BY THE CLUB.");
+          }
+          product = applyBakedMeta(product, m);
+        } catch { /* baked defaults stay the price of record */ }
+      }
+      if (!product) {
+        try {
+          const doc = await d.collection("products")
+            .findOne({ id: String(raw.productId ?? ""), active: { $ne: false } });
+          if (doc) {
+            product = {
+              id: doc.id, name: doc.name, priceCentavos: doc.priceCentavos,
+              sizes: doc.sizes || ["OS"], colors: doc.colors || [],
+              collection: doc.collection || "",
+              batchSize: doc.batchSize || 0,
+            };
+          }
+        } catch { /* falls through to the unknown-product error */ }
+      }
+      if (!product) {
+        return fail(res, 422, "invalid", "UNKNOWN PRODUCT IN THE ORDER — REFRESH AND TRY AGAIN.");
+      }
+      const size = String(raw.size ?? "").trim();
+      const color = String(raw.color ?? "").trim();
+      const qty = Math.floor(Number(raw.qty ?? 0));
+      if (!size || !product.sizes.includes(size)) {
+        return fail(res, 422, "invalid", `PICK A SIZE FOR ${product.name}.`);
+      }
+      if (!color || !product.colors.includes(color)) {
+        return fail(res, 422, "invalid", `PICK A COLORWAY FOR ${product.name}.`);
+      }
+      if (!Number.isFinite(qty) || qty < 1 || qty > 99) {
+        return fail(res, 422, "invalid", `INVALID QUANTITY FOR ${product.name}.`);
+      }
+      lines.push({
+        productId: product.id,
+        name: product.name,
+        size,
+        color,
+        qty,
+        priceCentavos: product.priceCentavos,
+        collection: product.collection || "",
+        batch: Math.round(Number(product.batchSize) || 0),
+      });
+    }
+    const subtotalCentavos = lines.reduce((s, l) => s + l.priceCentavos * l.qty, 0);
+
+    /* availability and stock — the same live-data gate checkout runs:
+       a fully hidden piece cannot be ordered, a batched piece cannot
+       be oversold, no matter who holds the phone */
+    try {
+      const [vis, metaRows, soldRows] = await Promise.all([
+        visibilityMap(d).catch(() => ({})),
+        productMetaMap(d).catch(() => ({})),
+        d.collection("orders").aggregate([
+          { $match: { status: "paid" } },
+          { $unwind: "$items" },
+          { $group: { _id: "$items.productId", units: { $sum: "$items.qty" } } },
+        ]).toArray(),
+      ]);
+      const soldMap = {};
+      soldRows.forEach((s) => { soldMap[s._id] = s.units; });
+      const perProduct = {};
+      lines.forEach((l) => { perProduct[l.productId] = (perProduct[l.productId] || 0) + l.qty; });
+      for (const l of lines) {
+        if (metaRows[l.productId] && metaRows[l.productId].archived === true) {
+          return fail(res, 422, "unavailable", l.name.toUpperCase() + " IS NO LONGER CARRIED.");
+        }
+        if (isFullyHidden(vis[l.productId])) {
+          return fail(res, 422, "unavailable", l.name.toUpperCase() + " IS NO LONGER AVAILABLE.");
+        }
+        if (l.batch > 0) {
+          const remaining = Math.max(0, l.batch - (soldMap[l.productId] || 0));
+          if (perProduct[l.productId] > remaining) {
+            return fail(res, 422, "out_of_stock", remaining > 0
+              ? "ONLY " + remaining + " OF " + l.name.toUpperCase() + " LEFT."
+              : l.name.toUpperCase() + " IS SOLD OUT — NOTHING LEFT THIS BATCH.");
+          }
+        }
+      }
+    } catch { /* stock context is best-effort — the authoritative checks above ran */ }
+
+    /* delivery details — the member's address, taken on the call */
+    const c = body.customer ?? {};
+    const name = String(c.name ?? "").trim().slice(0, 120) || member.name || member.email;
+    const rawPhone = String(c.phone ?? "").trim().slice(0, 40);
+    const addressLine = String(c.addressLine ?? "").trim().slice(0, 240);
+    const city = String(c.city ?? "").trim().slice(0, 80);
+    const province = String(c.province ?? "").trim().slice(0, 80);
+    const barangay = String(c.barangay ?? "").trim().slice(0, 120);
+    const postalCode = String(c.postalCode ?? "").trim().slice(0, 12);
+    const notes = String(c.notes ?? "").trim().slice(0, 400);
+    if (!name || !rawPhone || !addressLine || !city || !province) {
+      return fail(res, 422, "invalid", "COMPLETE THE DELIVERY DETAILS BEFORE PLACING THE ORDER.");
+    }
+
+    /* gated drops judge the MEMBER's tier — the club cannot walk a
+       member past an early-access window for them */
+    const gateSlugs = [...new Set(lines.map((l) => l.collection).filter(Boolean))];
+    if (gateSlugs.length) {
+      const gatedCols = await d.collection("collections")
+        .find({ slug: { $in: gateSlugs }, launchState: "announced" }).toArray();
+      if (gatedCols.length) {
+        const paid = await paidSummary(d, member.email);
+        const buyerTier = tierForPaid(paid.spentCentavos);
+        for (const col of gatedCols) {
+          const need = TIER_RANK[col.tierGate] || 0;
+          if (TIER_RANK[buyerTier] < need) {
+            const title = col.title || col.slug.toUpperCase();
+            return fail(res, 403, "tier_gate",
+              title + " IS IN ITS EARLY-ACCESS WINDOW — " + col.tierGate + " MEMBERS AND ABOVE GET FIRST DIBS. THE MEMBER'S TIER IS " + buyerTier + ".");
+          }
+        }
+      }
+    }
+
+    /* the phone must be the member's linked number — same law as checkout
+       (one mobile number, one IPC account) */
+    const phone = await linkAccountPhone(d, member, rawPhone);
+    const ship = computeShipping(city, province);
+    const shippingCentavos = ship.fee;
+
+    /* the 2-strike cooldown protects the payment queue — it still applies
+       when the member will pay through IPC Pay; a collected payment
+       clears the strikes by design (approve semantics) */
+    if (mode === "site") {
+      const cooldownSeconds = await paymentCooldownSeconds(d, member._id);
+      if (cooldownSeconds > 0) return rejectPaymentDuringCooldown(res, cooldownSeconds);
+    }
+
+    const now = new Date();
+    const reference = await nextReference("order");
+    const paymentReference = await nextReference("payment");
+
+    /* optional voucher — resolved and claimed against the MEMBER's
+       account exactly as checkout would, with the same rollback */
+    const voucherCodeInput = String(body.voucherCode || "").trim();
+    let voucherResult = null;
+    let voucherReservation = null;
+    let orderSaved = false;
+    try {
+      if (voucherCodeInput) {
+        voucherResult = await resolveVoucher(d, voucherCodeInput, member, phone, subtotalCentavos, lines);
+        const v = voucherResult.voucher;
+        const claimFilter = v.maxUses > 0
+          ? { _id: v._id, active: true, uses: { $lt: v.maxUses } }
+          : { _id: v._id, active: true };
+        const claimed = await d.collection("vouchers").updateOne(claimFilter, { $inc: { uses: 1 } });
+        if (claimed.modifiedCount !== 1) return fail(res, 409, "voucher_limit", "THAT VOUCHER HAS JUST REACHED ITS USE LIMIT.");
+        try {
+          await d.collection("voucherRedemptions").insertOne({
+            code: voucherResult.code,
+            userId: member._id,
+            phone,
+            orderReference: reference,
+            createdAt: now,
+          });
+          voucherReservation = { voucherId: v._id, orderReference: reference };
+        } catch (claimErr) {
+          await d.collection("vouchers").updateOne({ _id: v._id }, { $inc: { uses: -1 } });
+          if (claimErr && claimErr.code === 11000) {
+            return fail(res, 409, "voucher_used", "THIS VOUCHER HAS ALREADY BEEN USED WITH THE MEMBER'S ACCOUNT OR MOBILE NUMBER.");
+          }
+          throw claimErr;
+        }
+      }
+      const discountCentavos = voucherResult ? voucherResult.discountCentavos : 0;
+      const totalCentavos = subtotalCentavos + shippingCentavos - discountCentavos;
+      if (totalCentavos < 100) return fail(res, 422, "voucher_too_large", "THE VOUCHER MUST LEAVE AT LEAST ₱1.00 TO PAY.");
+
+      /* one GCash reference pays one order — the same law proof upload
+         enforces, so a collected payment can never double-book a ref */
+      if (refNoInput) {
+        const duplicateRef = await d.collection("payments").findOne({
+          refNo: refNoInput,
+          status: { $in: ["under_verification", "paid"] },
+        });
+        if (duplicateRef) {
+          return fail(res, 409, "duplicate_reference",
+            "THAT GCASH REFERENCE ALREADY PAID FOR ANOTHER ORDER — ONE PAYMENT COVERS ONE ORDER ONLY.");
+        }
+      }
+
+      const orderDoc = {
+        reference,
+        userId: member._id,
+        email: member.email,
+        guest: false,
+        customerName: name,
+        phone,
+        phoneNormalized: phone,
+        addressLine,
+        barangay,
+        city,
+        province,
+        postalCode,
+        notes,
+        items: lines.map((l) => ({
+          productId: l.productId, name: l.name, size: l.size, color: l.color,
+          qty: l.qty, priceCentavos: l.priceCentavos, collection: l.collection,
+        })),
+        subtotalCentavos,
+        discountCentavos,
+        voucherCode: voucherResult ? voucherResult.code : null,
+        shippingCentavos,
+        shippingZone: ship.zone,
+        totalCentavos,
+        status: mode === "collected" ? "paid" : "awaiting_payment",
+        createdBy: "admin",
+        createdByEmail: reviewer,
+        channel: "phone",
+        createdAt: now,
+        updatedAt: now,
+      };
+      await d.collection("orders").insertOne(orderDoc);
+      orderSaved = true;
+
+      if (mode === "collected") {
+        const paymentDoc = {
+          paymentReference,
+          orderReference: reference,
+          userId: member._id,
+          email: member.email,
+          amountCentavos: totalCentavos,
+          currency: "PHP",
+          status: "paid",
+          method: collectMethod,
+          refNo: refNoInput || null,
+          proofDataUrl: null,
+          createdAt: now,
+          updatedAt: now,
+          verifiedAt: now,
+          reviewedBy: reviewer,
+          decisionSource: "admin_manual",
+          proofSubmissions: 0,
+        };
+        await d.collection("payments").insertOne(paymentDoc);
+        await d.collection("users").updateOne(
+          { _id: member._id },
+          { $set: { paymentRejections: [] }, $unset: { paymentCooldownUntil: "" } }
+        ).catch(() => {});
+        await ensureTracking(d, reference, reviewer);
+        await creditReferralIfAny(d, reference);
+        await sendPaymentEmail(paymentDoc, orderDoc, "PAID",
+          "The IPC team took your order by phone and received your payment" +
+          (collectMethod === "cash" ? " in cash" : " via GCash") +
+          " — order confirmed and tracking is now live in your account.");
+        await logActivity(d, reviewer, "order_created", "order", reference, name,
+          "PHONE ORDER — " + lines.length + " LINE" + (lines.length === 1 ? "" : "S") +
+          " — PHP " + (totalCentavos / 100).toFixed(2) +
+          " — PAYMENT COLLECTED (" + collectMethod.toUpperCase() + ")");
+        await logActivity(d, reviewer, "payment_verified", "payment", paymentReference, reference,
+          "COLLECTED AT ORDER TIME — " + collectMethod.toUpperCase() +
+          (refNoInput ? " — REF " + refNoInput : ""));
+        console.log("[ipc-pay] PHONE ORDER " + reference + " by " + reviewer + " — collected " + collectMethod);
+        return send(res, 200, {
+          ok: true,
+          reference,
+          paymentReference,
+          amountCentavos: totalCentavos,
+          subtotalCentavos,
+          discountCentavos,
+          shippingCentavos,
+          shippingZone: ship.zone,
+          status: "paid",
+        });
+      }
+
+      const paymentDoc = {
+        paymentReference,
+        orderReference: reference,
+        userId: member._id,
+        email: member.email,
+        amountCentavos: totalCentavos,
+        currency: "PHP",
+        status: "pending",
+        method: "gcash",
+        refNo: null,
+        proofDataUrl: null,
+        createdAt: now,
+        updatedAt: now,
+        verifiedAt: null,
+        reviewedBy: null,
+      };
+      await d.collection("payments").insertOne(paymentDoc);
+      await logActivity(d, reviewer, "order_created", "order", reference, name,
+        "PHONE ORDER — " + lines.length + " LINE" + (lines.length === 1 ? "" : "S") +
+        " — PHP " + (totalCentavos / 100).toFixed(2) +
+        " — WAITING FOR THE MEMBER'S GCASH PAYMENT");
+      console.log("[ipc-pay] PHONE ORDER " + reference + " by " + reviewer + " — awaits member payment");
+      return send(res, 200, {
+        ok: true,
+        reference,
+        paymentReference,
+        amountCentavos: totalCentavos,
+        subtotalCentavos,
+        discountCentavos,
+        shippingCentavos,
+        shippingZone: ship.zone,
+        status: "awaiting_payment",
+      });
+    } catch (err) {
+      if (voucherReservation && !orderSaved) {
+        await d.collection("voucherRedemptions").deleteOne({
+          orderReference: voucherReservation.orderReference,
+        }).catch(() => {});
+        await d.collection("vouchers").updateOne(
+          { _id: voucherReservation.voucherId }, { $inc: { uses: -1 } }
+        ).catch(() => {});
+      }
+      throw err;
+    }
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return fail(res, 409, "account_or_voucher_conflict",
+        "THIS MOBILE NUMBER OR VOUCHER HAS ALREADY BEEN USED. CHECK THE DETAILS AND TRY AGAIN.");
+    }
+    if (err && /mobile number|voucher|first ipc order|first order/i.test(err.message || "")) {
+      return fail(res, 422, "voucher_or_phone_invalid", err.message);
+    }
+    return mongoError(res, err, "admin order creation failed");
   }
 }
 
